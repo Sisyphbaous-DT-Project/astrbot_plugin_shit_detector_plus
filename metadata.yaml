@@ -1,9 +1,10 @@
-name: astrbot_plugin_shit_detector
+name: astrbot_plugin_shit_detector_plus
 desc: 如果你觉得你的 coding plan 额度用不完，不妨试着让 AI 给你自动搬史。一个自动搜索 GitHub 项目，使用 AI 进行"史"级评定的趣味插件，支持定时推送精选项目到群聊
-author: GitHub Shit Detector Team
-version: 1.0.0
-repo: https://github.com/Sisyphbaous-DT-Project/astrbot_plugin_shit_detector
-display_name: GitHub搬史专家
+author: C₂₂H₂₅NO₆
+version: 1.1.0
+repo: https://github.com/Sisyphbaous-DT-Project/astrbot_plugin_shit_detector_plus
+display_name: GitHub搬史专家Plus
+icon: assets/logo.webp
 support_platforms:
   - aiocqhttp
   - telegram
