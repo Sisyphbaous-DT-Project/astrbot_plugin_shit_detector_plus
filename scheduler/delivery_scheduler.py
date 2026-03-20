@@ -173,7 +173,26 @@ class DeliveryScheduler:
         if self.analyzer:
             try:
                 logger.info(f"[品鉴师] 生成搬运文案: {project.get('full_name')}")
-                return await self.analyzer.criticize_project(project, analysis)
+                # 尝试获取本地项目文件（如果还存在的话）
+                from ..utils.repo_downloader import RepoDownloader
+                repo_downloader = RepoDownloader()
+                full_name = project.get("full_name", "")
+                local_files = None
+                
+                # 检查项目是否还在本地
+                repo_path = repo_downloader._get_repo_path(full_name)
+                if repo_path.exists():
+                    logger.info(f"[品鉴师] 发现本地项目文件，读取中...")
+                    dir_structure = repo_downloader.get_directory_structure(repo_path)
+                    code_files = repo_downloader.get_code_files(repo_path, max_files=10)
+                    local_files = {
+                        "dir_structure": dir_structure,
+                        "code_files": code_files
+                    }
+                else:
+                    logger.info(f"[品鉴师] 本地项目文件已删除，仅使用分析结果")
+                
+                return await self.analyzer.criticize_project(project, analysis, local_files)
             except Exception as e:
                 logger.error(f"[品鉴师] 生成文案失败: {e}")
         

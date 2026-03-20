@@ -362,7 +362,7 @@ class ShitDetectorPlugin(Star):
             yield event.plain_result("🎭 步骤5/5: 品鉴师生成文案...")
             logger.info(f"[搬史测试] 开始品鉴师品鉴...")
             
-            critic_output = await self.analyzer.criticize_project(project, analysis)
+            critic_output = await self.analyzer.criticize_project(project, analysis, local_files)
             logger.info(f"[搬史测试] 品鉴师文案生成完成")
             
             # 推送消息

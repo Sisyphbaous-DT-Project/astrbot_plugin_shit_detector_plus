@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from astrbot.api import logger
@@ -35,6 +36,9 @@ class AICodeAnalyzer:
     }
 
     ANALYST_PROMPT = """你是一位专门挖掘GitHub猎奇项目的"史官"，你的任务是对项目进行"史度"评级。
+
+【当前时间】
+{current_time}
 
 【项目信息】
 - 名称: {full_name}
@@ -111,6 +115,9 @@ class AICodeAnalyzer:
 
     CRITIC_PROMPT = """{persona_prompt}
 
+【当前时间】
+{current_time}
+
 【哥哥的任务】
 哥哥让你去GitHub上找"史"（抽象猎奇的项目）来分享，现在你要把你找到的告诉哥哥。
 
@@ -120,7 +127,21 @@ class AICodeAnalyzer:
 - 评分：{score}/100（分数越高说明越抽象越猎奇哦）
 - 评价：{short_comment}
 
-【项目详细情况】
+【项目原始内容】
+- 描述：{description}
+- 语言：{language}
+- Stars：{stars} | Forks：{forks}
+
+【目录结构】
+{dir_structure}
+
+【README节选】
+{readme_preview}
+
+【核心代码文件】
+{code_files}
+
+【分析员评价详情】
 {tech_details}
 
 【评分等级】
@@ -230,7 +251,11 @@ class AICodeAnalyzer:
         try:
             logger.info(f"[分析员] 开始分析项目: {full_name}")
             
+            # 获取当前时间
+            current_time = datetime.now().strftime("%Y年%m月%d日 %H:%M:%S")
+            
             prompt = self.ANALYST_PROMPT.format(
+                current_time=current_time,
                 full_name=full_name,
                 description=project.get("description", "暂无描述"),
                 language=project.get("language") or "未知",
@@ -262,11 +287,29 @@ class AICodeAnalyzer:
         self,
         project: dict[str, Any],
         analysis: dict[str, Any],
+        local_files: dict | None = None,
     ) -> str:
         full_name = project.get("full_name", "未知")
         
         try:
             logger.info(f"[品鉴师] 开始品鉴项目: {full_name}")
+            
+            # 获取当前时间
+            current_time = datetime.now().strftime("%Y年%m月%d日 %H:%M:%S")
+            
+            # 准备项目原始内容
+            readme = project.get("readme_content", "")
+            readme_preview = truncate_readme(readme, max_length=1500)
+            
+            if local_files:
+                dir_structure = local_files.get("dir_structure", "未获取目录结构")
+                code_files_list = local_files.get("code_files", [])
+                code_files_str = ""
+                for f in code_files_list[:5]:
+                    code_files_str += f"\n\n=== {f['path']} ===\n{f['content'][:2000]}\n"
+            else:
+                dir_structure = "未下载本地代码"
+                code_files_str = ""
             
             persona_prompt = self.DEFAULT_PERSONA
             if self.persona_name:
@@ -287,11 +330,19 @@ class AICodeAnalyzer:
 """
 
             prompt = self.CRITIC_PROMPT.format(
+                current_time=current_time,
                 persona_prompt=persona_prompt,
                 full_name=full_name,
                 html_url=project.get("html_url", ""),
                 score=analysis.get("score", 50),
                 short_comment=analysis.get("short_comment", "暂无评价"),
+                description=project.get("description", "暂无描述"),
+                language=project.get("language") or "未知",
+                stars=project.get("stargazers_count", 0),
+                forks=project.get("forks_count", 0),
+                dir_structure=dir_structure[:2000],
+                readme_preview=readme_preview,
+                code_files=code_files_str[:4000],
                 tech_details=tech_details,
             )
 
