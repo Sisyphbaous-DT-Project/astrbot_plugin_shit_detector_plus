@@ -256,10 +256,11 @@ AI点评: {summary}
 
             # 构造unified_msg_origin
             # 格式: platform:adapter:session_type:session_id
+            platform = target.get("platform", adapter) if target else adapter
             if target_type == "group":
-                umo = f"{adapter}:{adapter}:GroupMessage:{target_id}"
+                umo = f"{platform}:{adapter}:GroupMessage:{target_id}"
             else:
-                umo = f"{adapter}:{adapter}:FriendMessage:{target_id}"
+                umo = f"{platform}:{adapter}:FriendMessage:{target_id}"
 
             # 构造消息链
             chain = MessageChain().message(message)

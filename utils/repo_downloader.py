@@ -3,9 +3,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -54,38 +54,49 @@ class RepoDownloader:
             logger.info(f"  仓库地址: {repo_url}")
             logger.info(f"  本地路径: {repo_path}")
 
-            result = subprocess.run(
-                ["git", "clone", "--depth", "1", "--branch", branch, repo_url, str(repo_path)],
-                capture_output=True,
-                text=True,
-                timeout=120,
+            # 使用异步子进程，避免阻塞事件循环
+            proc = await asyncio.create_subprocess_exec(
+                "git", "clone", "--depth", "1", "--branch", branch, repo_url, str(repo_path),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
             )
+            
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
+            except asyncio.TimeoutError:
+                proc.kill()
+                logger.error(f"❌ 克隆超时: {full_name}")
+                return None
 
-            if result.returncode == 0:
+            if proc.returncode == 0:
                 logger.info(f"✅ 项目克隆成功: {full_name}")
                 size = self._get_dir_size(repo_path)
                 logger.info(f"  项目大小: {size:.2f} MB")
                 return repo_path
             else:
                 logger.warning(f"指定分支克隆失败，尝试默认分支...")
-                result = subprocess.run(
-                    ["git", "clone", "--depth", "1", repo_url, str(repo_path)],
-                    capture_output=True,
-                    text=True,
-                    timeout=120,
+                proc = await asyncio.create_subprocess_exec(
+                    "git", "clone", "--depth", "1", repo_url, str(repo_path),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
                 )
-                if result.returncode == 0:
+                
+                try:
+                    stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    logger.error(f"❌ 克隆超时: {full_name}")
+                    return None
+                
+                if proc.returncode == 0:
                     logger.info(f"✅ 项目克隆成功(默认分支): {full_name}")
                     size = self._get_dir_size(repo_path)
                     logger.info(f"  项目大小: {size:.2f} MB")
                     return repo_path
                 else:
-                    logger.error(f"❌ 克隆失败: {result.stderr}")
+                    logger.error(f"❌ 克隆失败: {stderr.decode()[:500]}")
                     return None
 
-        except subprocess.TimeoutExpired:
-            logger.error(f"❌ 克隆超时: {full_name}")
-            return None
         except Exception as e:
             logger.error(f"❌ 克隆异常: {full_name} - {e}")
             return None

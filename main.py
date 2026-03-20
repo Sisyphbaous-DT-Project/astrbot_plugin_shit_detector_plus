@@ -62,6 +62,14 @@ class ShitDetectorPlugin(Star):
             persona=self.analysis_persona,
         )
 
+        # 初始化搜索器（用于史评级等命令）
+        from .core.github_searcher import GitHubSearcher
+        self.searcher = GitHubSearcher(
+            data_store=self.data_store,
+            token=self.github_token,
+            min_stars=self.github_min_stars,
+        )
+
         # 初始化调度器
         self.search_scheduler = SearchScheduler(
             data_store=self.data_store,
@@ -367,9 +375,11 @@ class ShitDetectorPlugin(Star):
             
             # 推送消息
             try:
+                # 优先使用 event.unified_msg_origin，如果不存在则使用 event.session
+                umo = getattr(event, 'unified_msg_origin', event.session)
                 from astrbot.api.event import MessageChain
                 chain = MessageChain().message(critic_output)
-                await self.context.send_message(event.session, chain)
+                await self.context.send_message(umo, chain)
                 yield event.plain_result(f"✅ 已推送到当前群")
             except Exception as e:
                 logger.error(f"推送失败: {e}")

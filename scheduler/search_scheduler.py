@@ -163,9 +163,9 @@ class SearchScheduler:
                     exclude_names=self._analyzed_projects,
                 )
             else:
-                from ..core.github_searcher import GitHubSearcher
-                searcher = GitHubSearcher(self.data_store, self.github_token, self.min_stars)
-                candidates = await searcher.search_repositories(
+                # 使用 GitHubClient 进行非中文语言搜索
+                candidates = await client.search_repositories(
+                    query="",
                     language=self.language if self.language != "any" else "",
                     min_stars=self.min_stars,
                     per_page=self.search_count * 2,
@@ -255,13 +255,16 @@ class SearchScheduler:
             保存的项目列表
         """
         search_count = count if count is not None else self.search_count
+        original_count = self.search_count
         self.search_count = search_count
         
-        logger.info(f"手动触发搜索: {search_count}个项目")
-        await self._search_and_analyze()
-        
-        # 返回最近保存的项目
-        return self.data_store.list_projects(limit=search_count)
+        try:
+            logger.info(f"手动触发搜索: {search_count}个项目")
+            await self._search_and_analyze()
+            # 返回最近保存的项目
+            return self.data_store.list_projects(limit=search_count)
+        finally:
+            self.search_count = original_count  # 恢复原配置值
 
     def get_status(self) -> dict[str, Any]:
         """

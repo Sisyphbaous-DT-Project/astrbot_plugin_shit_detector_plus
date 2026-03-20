@@ -429,6 +429,11 @@ class AICodeAnalyzer:
                 logger.warning(f"[分析员] score转换失败: {e}, 使用默认值50")
                 result["score"] = 50
             
+            # 添加 shit_level 和 shit_score 字段，保持与 data_store 兼容
+            from ..utils.helpers import score_to_shit_level
+            result["shit_level"] = score_to_shit_level(result["score"])
+            result["shit_score"] = result["score"]
+            
             comment = result.get("short_comment", "")
             if len(comment) > 50:
                 result["short_comment"] = comment[:47] + "..."
