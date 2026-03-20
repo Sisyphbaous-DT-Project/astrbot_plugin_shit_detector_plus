@@ -321,6 +321,54 @@ AI点评: {summary}
             logger.info("没有待推送的项目")
             return []
 
+        # 检查项目是否有分析数据，如果没有则调用分析师分析
+        projects_with_analysis = []
+        for project in projects:
+            analysis = project.get("analysis", {})
+            score = analysis.get("score", 0)
+            
+            if not analysis or score == 0:
+                # 没有分析数据，需要重新分析
+                logger.info(f"[分析师] 项目 {project.get('full_name')} 没有分析数据，开始分析...")
+                try:
+                    from ..utils.repo_downloader import RepoDownloader
+                    from ..utils.github_client import GitHubClient
+                    
+                    repo_downloader = RepoDownloader()
+                    full_name = project.get("full_name", "")
+                    
+                    # 下载项目
+                    repo_path = await repo_downloader.download(full_name)
+                    if repo_path:
+                        dir_structure = repo_downloader.get_directory_structure(repo_path)
+                        code_files = repo_downloader.get_code_files(repo_path, max_files=10)
+                        local_files = {
+                            "dir_structure": dir_structure,
+                            "code_files": code_files
+                        }
+                        
+                        # 调用分析师分析
+                        if self.analyzer:
+                            analysis = await self.analyzer.analyze_project(project, local_files)
+                            project["analysis"] = analysis
+                            # 更新数据库中的分析结果
+                            await self.data_store.update_analysis(full_name, analysis)
+                            logger.info(f"[分析师] 项目 {full_name} 分析完成: {analysis.get('score', 0)}分")
+                        
+                        # 删除本地项目（节省空间）
+                        repo_downloader.delete(full_name)
+                    
+                    projects_with_analysis.append(project)
+                except Exception as e:
+                    logger.error(f"[分析师] 分析项目失败: {e}")
+            else:
+                projects_with_analysis.append(project)
+        
+        projects = projects_with_analysis
+        if not projects:
+            logger.info("没有可推送的项目（分析失败）")
+            return []
+
         # 推送（原子性标记）
         for project in projects:
             full_name = project.get("full_name")
