@@ -27,17 +27,18 @@ class ShitDetectorPlugin(Star):
     如果你觉得你的 coding plan 额度用不完，不妨试着让 AI 给你自动搬史。
     """
 
-    def __init__(self, context: Context) -> None:
+    def __init__(self, context: Context, config: dict | None = None) -> None:
         """
         初始化插件。
 
         Args:
             context: AstrBot上下文
+            config: 插件配置（由 AstrBot 传入）
         """
-        super().__init__(context)
+        super().__init__(context, config)
         self.context = context
-        # 从 context 获取配置
-        self.config = context.get_config()
+        # 使用传入的插件配置（不是 context.get_config()，那是全局配置）
+        self.config = config if config is not None else {}
 
         # 读取配置
         self._load_config()
