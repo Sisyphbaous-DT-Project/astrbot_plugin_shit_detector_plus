@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![AstrBot](https://img.shields.io/badge/AstrBot-v4.20.1+-blue.svg)](https://github.com/Soulter/AstrBot)
 
-> "家人们谁懂啊！今天又在 GitHub 的化粪池里潜泳..."
+> "如果你觉得你的 coding plan 额度用不完，不妨试着让 AI 给你自动搬史"
 
 ## 📖 项目介绍
 
