@@ -249,20 +249,32 @@ AI点评: {summary}
             是否成功
         """
         try:
-            # 从target配置获取平台名称，默认为aiocqhttp
-            platform = "aiocqhttp"
+            # 从target配置获取适配器名称，默认为aiocqhttp
+            adapter_name = "aiocqhttp"
             if target and isinstance(target, dict):
-                platform = target.get("platform", target.get("adapter", "aiocqhttp"))
+                adapter_name = target.get("adapter", "aiocqhttp")
+
+            # 通过适配器名称找到对应平台的实例ID
+            # platform.meta().id 是配置中的平台ID，不是适配器名称
+            platform_id = None
+            for platform in self.context.platform_manager.platform_insts:
+                if platform.meta().name == adapter_name:
+                    platform_id = platform.meta().id
+                    break
+            
+            if not platform_id:
+                logger.error(f"找不到适配器 {adapter_name} 对应的平台实例")
+                return False
 
             # 构造 unified_msg_origin (UMO)
-            # 正确格式: platform:message_type:session_id (3段！)
+            # 正确格式: platform_id:message_type:session_id (3段！)
             # 参考: astrbot/core/platform/message_session.py
             if target_type == "group":
                 message_type = "GroupMessage"
             else:
                 message_type = "FriendMessage"
             
-            umo = f"{platform}:{message_type}:{target_id}"
+            umo = f"{platform_id}:{message_type}:{target_id}"
 
             # 构造消息链
             chain = MessageChain().message(message)
