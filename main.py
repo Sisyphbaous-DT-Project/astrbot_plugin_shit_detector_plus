@@ -173,7 +173,7 @@ class ShitDetectorPlugin(Star):
     # ========== 搬史指令 ==========
 
     @filter.command("搬史")
-    async def cmd_delivery(self, event: AstrMessageEvent, action: str = ""):
+    async def cmd_delivery(self, event: AstrMessageEvent, sub_command: str = ""):
         """
         搬史管理指令。
 
@@ -183,7 +183,7 @@ class ShitDetectorPlugin(Star):
         /搬史 状态 - 查看搬史状态
         /搬史 现在 - 立即搬一次
         """
-        action = action.strip().lower()
+        action = sub_command.strip().lower()
 
         if action in ("开始", "start"):
             self.delivery_enabled = True
