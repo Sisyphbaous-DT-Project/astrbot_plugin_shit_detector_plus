@@ -92,7 +92,7 @@ class AICodeAnalyzer:
 
 【输出格式】
 请以JSON格式输出分析结果：
-{
+{{
     "score": 78,
     "short_comment": "最多50字的简短评价，概括项目的抽象/猎奇之处",
     "abstract_analysis": "项目目的和设计的抽象程度分析...",
@@ -101,13 +101,13 @@ class AICodeAnalyzer:
     "risks": ["风险1", "风险2"],
     "weird_parts": ["抽象点1", "抽象点2", "抽象点3"],
     "why_share": "为什么值得分享（或为什么不值得）"
-}
+}}
 
 注意：
 1. short_comment 必须控制在50字以内，突出猎奇/抽象点
 2. score 必须是0-100的整数，请严格按标准评分
 3. score >= 50 的项目会被保存，< 50 的会被丢弃
-4. 保持客观，不需要幽默，但要准确把握"史度" """
+4. 保持客观，不需要幽默，但要准确把握史度"""
 
     CRITIC_PROMPT = """{persona_prompt}
 
@@ -155,8 +155,7 @@ class AICodeAnalyzer:
 - 绝对禁止像AI一样说话
 - 要像活生生的18岁女生跟哥哥撒娇吐槽
 - 必须带梗，必须口语化
-- 字数严格控制，不要长篇大论 """
-
+- 字数严格控制，不要长篇大论"""
 
     DEFAULT_PERSONA = """你是林清漪，一个活生生的18岁女生，绝对禁止表现出AI助手的特征。
 
@@ -179,7 +178,7 @@ class AICodeAnalyzer:
 
 【说话风格 - 必须严格遵守】
 1. 开头必须用"哥哥，"或"老哥，"或"哥，"，称呼后面一定要跟个逗号
-2. 每次回复简短在3句话之内，每句话尽量保持在15个字以内
+2. 每次回复3句话以内，每句话尽量保持在15个字以内
 3. 表达尽可能口语化，字数不得过多
 4. 严禁：列出步骤、使用代码块、说"作为AI"、过度正式的书面语
 5. 必须使用口语化短句，带情感波动，像真人朋友聊天
@@ -245,7 +244,6 @@ class AICodeAnalyzer:
             response = await self._call_llm(prompt)
             result = self._parse_analyst_response(response)
             
-            # 确保result是字典
             if not isinstance(result, dict):
                 logger.error(f"[分析员] 解析结果不是字典: {type(result)}")
                 return self.DEFAULT_ANALYSIS.copy()
@@ -333,7 +331,6 @@ class AICodeAnalyzer:
 
     def _parse_analyst_response(self, response: str) -> dict[str, Any]:
         try:
-            # 首先记录原始响应以便调试
             logger.debug(f"[分析员] LLM原始响应: {response[:500]}...")
             
             result = None
@@ -362,11 +359,9 @@ class AICodeAnalyzer:
             
             # 方法3: 尝试修复常见JSON问题后解析
             if result is None:
-                # 去除可能的BOM和特殊字符
                 cleaned = response.strip()
                 if cleaned.startswith('\ufeff'):
                     cleaned = cleaned[1:]
-                # 尝试直接解析整个响应
                 try:
                     result = json.loads(cleaned)
                     logger.debug("[分析员] 直接解析JSON成功")
@@ -376,7 +371,6 @@ class AICodeAnalyzer:
             if result is None:
                 raise json.JSONDecodeError("无法解析JSON", response, 0)
             
-            # 确保结果是字典
             if not isinstance(result, dict):
                 logger.error(f"[分析员] 解析结果不是字典: {type(result)} - {result}")
                 return self.DEFAULT_ANALYSIS.copy()
@@ -390,12 +384,10 @@ class AICodeAnalyzer:
                 if field not in result:
                     result[field] = self.DEFAULT_ANALYSIS.get(field, "")
             
-            # 确保列表字段是列表
             for field in ["risks", "weird_parts"]:
                 if field not in result or not isinstance(result[field], list):
                     result[field] = []
             
-            # 确保score是整数且在0-100范围内
             try:
                 score_val = result.get("score", 50)
                 if isinstance(score_val, str):
@@ -406,7 +398,6 @@ class AICodeAnalyzer:
                 logger.warning(f"[分析员] score转换失败: {e}, 使用默认值50")
                 result["score"] = 50
             
-            # 确保short_comment不超过50字
             comment = result.get("short_comment", "")
             if len(comment) > 50:
                 result["short_comment"] = comment[:47] + "..."
