@@ -55,6 +55,9 @@ class ShitDetectorPlugin(Star):
         
         # 已分析项目集合（用于去重）
         self._analyzed_projects: set[str] = set()
+        
+        # 从数据库加载已分析的项目（防止重启后重复分析）
+        self._load_analyzed_projects()
 
         # 初始化分析器
         self.analyzer = AICodeAnalyzer(
@@ -124,6 +127,18 @@ class ShitDetectorPlugin(Star):
         logger.info(f"解析后的搬史目标: {len(self.delivery_targets)} 个")
         for t in self.delivery_targets:
             logger.debug(f"  - {t.get('type')}:{t.get('id')} ({t.get('name')}) via {t.get('adapter')}")
+
+    def _load_analyzed_projects(self) -> None:
+        """从数据库加载已分析的项目（防止重启后重复分析）"""
+        try:
+            projects = self.data_store.list_projects(limit=10000)
+            for project in projects:
+                full_name = project.get("full_name")
+                if full_name:
+                    self._analyzed_projects.add(full_name)
+            logger.info(f"已从数据库加载 {len(self._analyzed_projects)} 个已分析项目")
+        except Exception as e:
+            logger.error(f"加载已分析项目失败: {e}")
 
     def _get_scheduler_config(self) -> dict[str, Any]:
         """获取调度器配置。"""
