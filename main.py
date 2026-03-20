@@ -225,15 +225,88 @@ class ShitDetectorPlugin(Star):
                 )
                 return
             
-            yield event.plain_result(f"🚚 正在搬史到 {len(self.delivery_targets)} 个目标...")
+            yield event.plain_result(f"🚚 准备搬史到 {len(self.delivery_targets)} 个目标...")
 
             try:
+                # 先检查是否有待推送的项目
                 projects = await self.delivery_scheduler.trigger_now(targets=self.delivery_targets)
-                if projects:
+                
+                # 如果没有待推送的项目，搜索新项目并分析
+                if not projects:
+                    yield event.plain_result("🔍 没有待推送项目，正在搜索新项目...")
+                    
+                    # 搜索一个新项目
+                    project = None
+                    async with GitHubClient(self.github_token) as client:
+                        candidates = await client.search_chinese_projects(
+                            count=5, 
+                            min_stars=self.github_min_stars,
+                            exclude_names=self._analyzed_projects
+                        )
+                        
+                        for item in candidates:
+                            full_name = item.get("full_name", "")
+                            if full_name not in self._analyzed_projects:
+                                owner, repo = full_name.split("/")
+                                readme = await client.get_readme(owner, repo)
+                                item["readme_content"] = readme
+                                project = item
+                                break
+                    
+                    if not project:
+                        yield event.plain_result("⚠️ 未找到新项目")
+                        return
+                    
+                    full_name = project.get("full_name", "未知")
+                    yield event.plain_result(f"📦 找到项目: {full_name}")
+                    
+                    # 下载项目
+                    yield event.plain_result("📥 下载项目中...")
+                    repo_path = await self.repo_downloader.download(full_name)
+                    if not repo_path:
+                        yield event.plain_result("❌ 项目下载失败")
+                        return
+                    
+                    # 获取代码文件
+                    dir_structure = self.repo_downloader.get_directory_structure(repo_path)
+                    code_files = self.repo_downloader.get_code_files(repo_path, max_files=10)
+                    local_files = {
+                        "dir_structure": dir_structure,
+                        "code_files": code_files
+                    }
+                    
+                    # 分析师分析
+                    yield event.plain_result("🤖 分析师评估中...")
+                    analysis = await self.analyzer.analyze_project(project, local_files)
+                    score = analysis.get("score", 0)
+                    short_comment = analysis.get("short_comment", "")
+                    
+                    yield event.plain_result(f"📊 评分: {score}/100")
+                    yield event.plain_result(f"💬 {short_comment}")
+                    
+                    # 如果分数>=50，保存并推送
+                    if score >= 50:
+                        self._analyzed_projects.add(full_name)
+                        project["analysis"] = analysis
+                        await self.data_store.add_project(project)
+                        await self.data_store.update_analysis(full_name, analysis)
+                        
+                        # 推送到目标
+                        yield event.plain_result(f"🚚 推送到 {len(self.delivery_targets)} 个目标...")
+                        projects = await self.delivery_scheduler.trigger_now(targets=self.delivery_targets)
+                        
+                        if projects:
+                            yield event.plain_result(f"✅ 已推送: {full_name}")
+                        else:
+                            yield event.plain_result("⚠️ 推送失败")
+                    else:
+                        yield event.plain_result(f"🗑️ 评分{score}低于50，已丢弃")
+                        self.repo_downloader.delete(full_name)
+                else:
+                    # 有待推送的项目，直接推送
                     names = [p.get("full_name", "未知") for p in projects]
                     yield event.plain_result(f"✅ 已推送: {', '.join(names)}")
-                else:
-                    yield event.plain_result("⚠️ 没有可推送的项目")
+                    
             except Exception as e:
                 logger.error(f"手动搬史失败: {e}")
                 yield event.plain_result(f"❌ 搬史失败: {e}")
