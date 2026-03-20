@@ -117,7 +117,12 @@ class ShitDetectorPlugin(Star):
         self.delivery_interval = self.config.get("delivery_interval_minutes", 60)
         self.delivery_count = self.config.get("delivery_count", 1)
         raw_targets = self.config.get("delivery_targets", [])
+        logger.debug(f"从配置读取的原始目标: {raw_targets} (类型: {type(raw_targets).__name__})")
+        
         self.delivery_targets = self._parse_delivery_targets(raw_targets)
+        logger.info(f"解析后的搬史目标: {len(self.delivery_targets)} 个")
+        for t in self.delivery_targets:
+            logger.debug(f"  - {t.get('type')}:{t.get('id')} ({t.get('name')}) via {t.get('adapter')}")
 
     def _get_scheduler_config(self) -> dict[str, Any]:
         """获取调度器配置。"""
@@ -206,22 +211,23 @@ class ShitDetectorPlugin(Star):
             yield event.plain_result(msg)
 
         elif action in ("现在", "立即", "now"):
-            # 从配置读取最新目标并解析
-            raw_targets = self.config.get("delivery_targets", [])
-            delivery_targets = self._parse_delivery_targets(raw_targets)
+            # 重新加载配置以获取最新值（WebUI修改后需要重新加载）
+            self._load_config()
             
-            if not delivery_targets:
+            if not self.delivery_targets:
                 yield event.plain_result(
                     "❌ 未配置搬史目标\n"
                     "━━━━━━━━━━━━\n"
-                    "请在WebUI插件配置中设置【搬史目标列表】"
+                    "请在WebUI插件配置中设置【搬史目标列表】\n"
+                    "格式: 适配器:类型:ID:名称\n"
+                    "例如: aiocqhttp:group:123456:测试群"
                 )
                 return
             
-            yield event.plain_result("🚚 正在搬史...")
+            yield event.plain_result(f"🚚 正在搬史到 {len(self.delivery_targets)} 个目标...")
 
             try:
-                projects = await self.delivery_scheduler.trigger_now(targets=delivery_targets)
+                projects = await self.delivery_scheduler.trigger_now(targets=self.delivery_targets)
                 if projects:
                     names = [p.get("full_name", "未知") for p in projects]
                     yield event.plain_result(f"✅ 已推送: {', '.join(names)}")
@@ -242,12 +248,50 @@ class ShitDetectorPlugin(Star):
                 "/搬史测试 - 全流程测试（搜索+分析+推送）"
             )
 
-    def _parse_delivery_targets(self, targets: list) -> list[dict]:
-        """解析搬史目标列表，支持字符串格式"""
+    def _parse_delivery_targets(self, targets) -> list[dict]:
+        """解析搬史目标列表，支持字符串格式
+        
+        支持格式:
+        - 字符串: "adapter:type:id:name" (如 "aiocqhttp:group:123456:测试群")
+        - 字典: {"adapter": "...", "type": "...", "id": "...", "name": "..."}
+        """
         parsed = []
+        
+        # 处理 None 或空值
+        if targets is None:
+            return parsed
+        
+        # 处理字符串（如果是单个目标字符串）
+        if isinstance(targets, str):
+            if not targets.strip():
+                return parsed
+            # 如果是单个目标字符串，包装成列表
+            if ":" in targets:
+                targets = [targets]
+            else:
+                logger.warning(f"目标格式不正确，缺少冒号分隔符: {targets}")
+                return parsed
+        
+        # 确保是可迭代对象
+        try:
+            iter(targets)
+        except TypeError:
+            logger.warning(f"目标类型不支持迭代: {type(targets).__name__}")
+            return parsed
+        
         for target in targets:
             if isinstance(target, dict):
-                parsed.append(target)
+                # 已经是字典格式，确保必要字段存在
+                if target.get("id") and target.get("type"):
+                    parsed.append({
+                        "adapter": target.get("adapter", "aiocqhttp"),
+                        "type": target.get("type", "group"),
+                        "id": str(target.get("id")),
+                        "name": target.get("name") or str(target.get("id")),
+                        "platform": target.get("platform", target.get("adapter", "aiocqhttp")),
+                    })
+                else:
+                    logger.warning(f"目标字典缺少必要字段(id/type): {target}")
             elif isinstance(target, str):
                 # 格式: adapter:type:id:name
                 parts = target.split(":")
@@ -256,8 +300,12 @@ class ShitDetectorPlugin(Star):
                         "adapter": parts[0],
                         "type": parts[1],
                         "id": parts[2],
-                        "name": parts[3] if len(parts) > 3 else parts[2]
+                        "name": parts[3] if len(parts) > 3 else parts[2],
+                        "platform": parts[0],
                     })
+                else:
+                    logger.warning(f"目标字符串格式不正确(需要至少3段): {target}")
+        
         return parsed
 
     @filter.command("搬史测试")
