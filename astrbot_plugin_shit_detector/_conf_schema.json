@@ -1,0 +1,108 @@
+{
+  "llm_provider": {
+    "description": "用于项目分析的LLM提供商",
+    "type": "string",
+    "_special": "select_provider",
+    "default": "",
+    "hint": "选择用于项目分析的LLM提供商。留空则使用AstrBot默认提供商"
+  },
+  "github_search_enabled": {
+    "description": "启用自动搜索",
+    "type": "bool",
+    "default": true
+  },
+  "github_search_interval_hours": {
+    "description": "搜索间隔（小时）",
+    "type": "int",
+    "default": 24,
+    "minimum": 1,
+    "maximum": 168,
+    "hint": "每隔多少小时搜索一次GitHub（1-168小时）"
+  },
+  "github_search_count": {
+    "description": "每次搜索获取项目数",
+    "type": "int",
+    "default": 10,
+    "minimum": 1,
+    "maximum": 20,
+    "hint": "建议5-20个"
+  },
+  "github_search_language": {
+    "description": "优先搜索语言",
+    "type": "string",
+    "options": ["zh", "any", "en", "ja", "ko", "fr", "de", "ru", "es"],
+    "default": "zh",
+    "hint": "zh=中文, any=不限, en=英文, ja=日文, ko=韩文, fr=法文, de=德文, ru=俄文, es=西班牙文"
+  },
+  "github_min_stars": {
+    "description": "最小Star数",
+    "type": "int",
+    "default": 10,
+    "minimum": 0,
+    "maximum": 10000,
+    "hint": "过滤掉太冷门的项目（0-10000）"
+  },
+  "analysis_persona": {
+    "description": "AI分析人格（AstrBot人设）",
+    "type": "string",
+    "_special": "select_persona",
+    "default": "",
+    "hint": "选择AstrBot中已配置的人格作为AI分析人格。留空则使用插件内置的抽象meme风格"
+  },
+  "min_shit_level": {
+    "description": "最小史等级过滤",
+    "type": "string",
+    "options": ["特别史", "大史", "中史", "小史", "不史"],
+    "default": "小史",
+    "hint": "只保存大于等于此等级的项目"
+  },
+  "delivery_enabled": {
+    "description": "启用自动搬史",
+    "type": "bool",
+    "default": false,
+    "hint": "开启后按设置间隔自动搬史。首次使用建议先用 /搬史测试 命令测试全流程"
+  },
+  "delivery_targets": {
+    "description": "搬史目标列表",
+    "type": "list",
+    "default": [],
+    "hint": "目标群聊列表，格式: 适配器:类型:ID:名称，例如: aiocqhttp:group:123456:测试群。类型可选: group/private",
+    "items": {
+      "type": "string"
+    }
+  },
+  "delivery_interval_minutes": {
+    "description": "搬史间隔（分钟）",
+    "type": "int",
+    "default": 60,
+    "minimum": 5,
+    "maximum": 1440,
+    "hint": "每隔多少分钟搬一次史（5-1440分钟）"
+  },
+  "delivery_count": {
+    "description": "每次搬史数量",
+    "type": "int",
+    "default": 1,
+    "minimum": 1,
+    "maximum": 10,
+    "hint": "每次发送几个项目（1-10个）"
+  },
+  "delivery_use_default_persona": {
+    "description": "使用AstrBot默认人格输出",
+    "type": "bool",
+    "default": true,
+    "hint": "开启后文案由AstrBot人格生成"
+  },
+  "data_file_path": {
+    "description": "数据文件路径",
+    "type": "string",
+    "default": "",
+    "hint": "留空则使用默认路径data/shit_detector_data.json"
+  },
+  "github_token": {
+    "description": "GitHub Personal Access Token（可选）",
+    "type": "string",
+    "default": "",
+    "hint": "提高API速率限制，建议配置"
+  }
+}
