@@ -245,14 +245,19 @@ class AICodeAnalyzer:
             response = await self._call_llm(prompt)
             result = self._parse_analyst_response(response)
             
+            # 确保result是字典
+            if not isinstance(result, dict):
+                logger.error(f"[分析员] 解析结果不是字典: {type(result)}")
+                return self.DEFAULT_ANALYSIS.copy()
+            
             logger.info(f"[分析员] 分析完成: {full_name}")
-            logger.info(f"  - 评分: {result.get('score')}分")
-            logger.info(f"  - 评价: {result.get('short_comment')}")
+            logger.info(f"  - 评分: {result.get('score', 'N/A')}分")
+            logger.info(f"  - 评价: {result.get('short_comment', 'N/A')}")
             
             return result
 
         except Exception as e:
-            logger.error(f"[分析员] 项目分析失败: {e}")
+            logger.exception(f"[分析员] 项目分析失败: {e}")
             return self.DEFAULT_ANALYSIS.copy()
 
     async def criticize_project(
@@ -328,19 +333,55 @@ class AICodeAnalyzer:
 
     def _parse_analyst_response(self, response: str) -> dict[str, Any]:
         try:
+            # 首先记录原始响应以便调试
+            logger.debug(f"[分析员] LLM原始响应: {response[:500]}...")
+            
+            result = None
+            
+            # 方法1: 尝试提取markdown代码块中的JSON
             json_match = re.search(r'```(?:json)?\s*([\s\S]*?)```', response)
             if json_match:
                 json_str = json_match.group(1).strip()
-                result = json.loads(json_str)
-            else:
+                try:
+                    result = json.loads(json_str)
+                    logger.debug("[分析员] 从代码块解析JSON成功")
+                except json.JSONDecodeError:
+                    logger.debug("[分析员] 代码块JSON解析失败，尝试其他方法")
+            
+            # 方法2: 找第一个{和最后一个}之间的内容
+            if result is None:
                 start = response.find('{')
                 end = response.rfind('}')
                 if start != -1 and end != -1 and start < end:
                     json_str = response[start:end+1]
-                    result = json.loads(json_str)
-                else:
-                    raise json.JSONDecodeError("未找到JSON块", response, 0)
+                    try:
+                        result = json.loads(json_str)
+                        logger.debug("[分析员] 从花括号解析JSON成功")
+                    except json.JSONDecodeError as e:
+                        logger.debug(f"[分析员] 花括号JSON解析失败: {e}")
+            
+            # 方法3: 尝试修复常见JSON问题后解析
+            if result is None:
+                # 去除可能的BOM和特殊字符
+                cleaned = response.strip()
+                if cleaned.startswith('\ufeff'):
+                    cleaned = cleaned[1:]
+                # 尝试直接解析整个响应
+                try:
+                    result = json.loads(cleaned)
+                    logger.debug("[分析员] 直接解析JSON成功")
+                except json.JSONDecodeError:
+                    pass
+            
+            if result is None:
+                raise json.JSONDecodeError("无法解析JSON", response, 0)
+            
+            # 确保结果是字典
+            if not isinstance(result, dict):
+                logger.error(f"[分析员] 解析结果不是字典: {type(result)} - {result}")
+                return self.DEFAULT_ANALYSIS.copy()
 
+            # 确保必要字段存在
             required_fields = [
                 "score", "short_comment", "abstract_analysis", 
                 "meme_potential", "code_weirdness", "why_share"
@@ -349,24 +390,32 @@ class AICodeAnalyzer:
                 if field not in result:
                     result[field] = self.DEFAULT_ANALYSIS.get(field, "")
             
+            # 确保列表字段是列表
             for field in ["risks", "weird_parts"]:
                 if field not in result or not isinstance(result[field], list):
                     result[field] = []
             
+            # 确保score是整数且在0-100范围内
             try:
-                result["score"] = int(result.get("score", 50))
+                score_val = result.get("score", 50)
+                if isinstance(score_val, str):
+                    score_val = score_val.strip()
+                result["score"] = int(score_val)
                 result["score"] = max(0, min(100, result["score"]))
-            except (ValueError, TypeError):
+            except (ValueError, TypeError) as e:
+                logger.warning(f"[分析员] score转换失败: {e}, 使用默认值50")
                 result["score"] = 50
             
+            # 确保short_comment不超过50字
             comment = result.get("short_comment", "")
             if len(comment) > 50:
                 result["short_comment"] = comment[:47] + "..."
 
             return result
 
-        except json.JSONDecodeError as e:
-            logger.warning(f"JSON解析失败，使用默认值: {response[:100]}...")
+        except Exception as e:
+            logger.error(f"[分析员] JSON解析失败: {e}")
+            logger.error(f"[分析员] 原始响应: {response[:500]}...")
             return self.DEFAULT_ANALYSIS.copy()
 
     @classmethod
