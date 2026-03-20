@@ -13,6 +13,7 @@ from astrbot.api.star import Context, Star
 
 from .core.ai_analyzer import AICodeAnalyzer
 from .core.data_store import ShitDataStore
+from .scheduler.cleanup_scheduler import CleanupScheduler
 from .scheduler.delivery_scheduler import DeliveryScheduler
 from .scheduler.search_scheduler import SearchScheduler
 from .utils.github_client import GitHubClient
@@ -86,6 +87,13 @@ class ShitDetectorPlugin(Star):
             data_store=self.data_store,
             config=self._get_scheduler_config(),
             analyzer=self.analyzer,
+        )
+
+        # 初始化清理调度器
+        self.cleanup_scheduler = CleanupScheduler(
+            data_store=self.data_store,
+            cleanup_interval_hours=1,  # 每小时检查一次
+            expire_days=3,  # 3天未推送的已下载项目会被清理
         )
 
         # 启动调度器
@@ -165,6 +173,7 @@ class ShitDetectorPlugin(Star):
             try:
                 await self.search_scheduler.start()
                 await self.delivery_scheduler.start()
+                await self.cleanup_scheduler.start()
             except Exception as e:
                 logger.exception(f"调度器启动失败: {e}")
                 raise
@@ -955,17 +964,23 @@ class ShitDetectorPlugin(Star):
         """插件卸载时调用。"""
         logger.info("正在停止GitHub搬史专家插件...")
 
-        await self.search_scheduler.stop()
-        await self.delivery_scheduler.stop()
+        # 安全地停止调度器（属性可能不存在如果初始化失败）
+        if hasattr(self, 'search_scheduler'):
+            await self.search_scheduler.stop()
+        if hasattr(self, 'delivery_scheduler'):
+            await self.delivery_scheduler.stop()
+        if hasattr(self, 'cleanup_scheduler'):
+            await self.cleanup_scheduler.stop()
 
         # 取消异步任务，避免内存泄漏
-        for task in self._scheduler_tasks:
-            if not task.done():
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
-        self._scheduler_tasks.clear()
+        if hasattr(self, '_scheduler_tasks'):
+            for task in self._scheduler_tasks:
+                if not task.done():
+                    task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        pass
+            self._scheduler_tasks.clear()
 
         logger.info("GitHub搬史专家插件已停止")

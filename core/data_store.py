@@ -173,6 +173,9 @@ class ShitDataStore:
             project["status"] = "pending"  # pending/analyzed/delivered
             project["delivered_to"] = []
             project["delivered_count"] = 0
+            project["downloaded"] = False  # 是否已下载代码
+            project["downloaded_at"] = None  # 下载时间
+            project["delivered_history"] = {}  # 搬运历史 {target_id: timestamp}
 
             # 存储项目
             self._data["projects"][full_name] = project
@@ -300,9 +303,18 @@ class ShitDataStore:
             project = self._data["projects"][full_name]
 
             # 更新项目状态（批量）
+            if "delivered_history" not in project:
+                project["delivered_history"] = {}
+            if "delivered_to" not in project:
+                project["delivered_to"] = []
+
             for target_id in target_ids:
                 if target_id not in project["delivered_to"]:
                     project["delivered_to"].append(target_id)
+                # 记录搬运历史（永久保存，防止重复搬运）
+                if target_id not in project["delivered_history"]:
+                    project["delivered_history"][target_id] = datetime.now().isoformat()
+
             project["delivered_count"] += len(target_ids)
             project["status"] = "delivered"
             project["last_delivered_at"] = datetime.now().isoformat()
@@ -392,6 +404,179 @@ class ShitDataStore:
                 logger.info(f"删除项目: {full_name}")
                 return True
             return False
+
+    async def mark_downloaded(self, full_name: str) -> bool:
+        """
+        标记项目已下载代码
+
+        Args:
+            full_name: 项目完整名
+
+        Returns:
+            是否成功
+        """
+        async with self._lock:
+            if full_name not in self._data["projects"]:
+                return False
+
+            self._data["projects"][full_name]["downloaded"] = True
+            self._data["projects"][full_name]["downloaded_at"] = datetime.now().isoformat()
+            await self._save()
+            logger.info(f"标记项目已下载: {full_name}")
+            return True
+
+    def get_expired_projects(self, days: int = 3) -> list[str]:
+        """
+        获取超过指定天数未搬运的项目
+
+        Args:
+            days: 过期天数，默认3天
+
+        Returns:
+            过期项目 full_name 列表
+        """
+        expired_projects = []
+        now = datetime.now()
+
+        for full_name, project in self._data["projects"].items():
+            # 只检查已下载但未搬运的项目
+            if not project.get("downloaded"):
+                continue
+
+            # 已搬运的项目不过期
+            if project.get("status") == "delivered":
+                continue
+
+            downloaded_at_str = project.get("downloaded_at")
+            if not downloaded_at_str:
+                continue
+
+            try:
+                downloaded_at = datetime.fromisoformat(downloaded_at_str)
+                elapsed = now - downloaded_at
+
+                if elapsed.days >= days:
+                    expired_projects.append(full_name)
+            except (ValueError, TypeError):
+                continue
+
+        return expired_projects
+
+    async def remove_project_completely(self, full_name: str) -> bool:
+        """
+        完全删除项目（包括本地代码、数据和索引）
+
+        Args:
+            full_name: 项目完整名
+
+        Returns:
+            是否成功
+        """
+        async with self._lock:
+            if full_name not in self._data["projects"]:
+                return False
+
+            # 删除本地代码
+            try:
+                from ..utils.repo_downloader import RepoDownloader
+                repo_downloader = RepoDownloader()
+                repo_downloader.delete(full_name)
+                logger.debug(f"删除本地代码: {full_name}")
+            except Exception as e:
+                logger.warning(f"删除本地代码失败: {e}")
+
+            # 删除项目数据
+            await self._remove_project_data(full_name)
+            await self._save()
+            logger.info(f"完全删除项目: {full_name}")
+            return True
+
+    def get_highest_score_projects(self, count: int = 1, min_level: str = "小史", target_id: str = None) -> list[dict[str, Any]]:
+        """
+        获取分数最高的待推送项目
+
+        Args:
+            count: 获取数量
+            min_level: 最小史等级
+            target_id: 目标ID，用于过滤已推送到该目标的项目
+
+        Returns:
+            按分数从高到低排序的项目列表（分数相同时随机排序）
+        """
+        import random
+
+        min_score = shit_level_to_score(min_level)
+        pending = self._data["index"]["pending_delivery"]
+        candidates = []
+
+        for full_name in pending:
+            project = self._data["projects"].get(full_name)
+            if not project:
+                continue
+
+            # 检查等级
+            analysis = project.get("analysis", {})
+            level = analysis.get("shit_level", "不史")
+            score = analysis.get("score", 0)
+
+            if shit_level_to_score(level) < min_score:
+                continue
+
+            # 如果指定了目标，检查是否已推送到该目标
+            if target_id:
+                delivered_history = project.get("delivered_history", {})
+                if target_id in delivered_history:
+                    continue
+
+            candidates.append((project, score))
+
+        # 按分数降序排序，分数相同时随机排序
+        candidates.sort(key=lambda x: (x[1], random.random()), reverse=True)
+
+        # 返回前 count 个
+        return [project for project, score in candidates[:count]]
+
+    def is_project_delivered_to_target(self, full_name: str, target_id: str) -> bool:
+        """
+        检查项目是否已推送到指定目标
+
+        Args:
+            full_name: 项目完整名
+            target_id: 目标ID
+
+        Returns:
+            是否已推送
+        """
+        if full_name not in self._data["projects"]:
+            return False
+
+        project = self._data["projects"][full_name]
+        delivered_history = project.get("delivered_history", {})
+        return target_id in delivered_history
+
+    async def record_delivery_to_target(self, full_name: str, target_id: str) -> bool:
+        """
+        记录项目已推送到指定目标
+
+        Args:
+            full_name: 项目完整名
+            target_id: 目标ID
+
+        Returns:
+            是否成功
+        """
+        async with self._lock:
+            if full_name not in self._data["projects"]:
+                return False
+
+            project = self._data["projects"][full_name]
+
+            if "delivered_history" not in project:
+                project["delivered_history"] = {}
+
+            project["delivered_history"][target_id] = datetime.now().isoformat()
+            await self._save()
+            return True
 
     def get_project(self, full_name: str) -> dict[str, Any] | None:
         """

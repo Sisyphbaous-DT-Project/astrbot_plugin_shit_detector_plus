@@ -226,6 +226,7 @@ class SearchScheduler:
                     item["analysis"] = analysis
                     await self.data_store.add_project(item)
                     await self.data_store.update_analysis(full_name, analysis)
+                    await self.data_store.mark_downloaded(full_name)  # 标记已下载
 
                     saved_count += 1
                     self._analyzed_projects.add(full_name)

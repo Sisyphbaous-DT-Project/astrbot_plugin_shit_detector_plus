@@ -107,21 +107,39 @@ class DeliveryScheduler:
             logger.info("搬史调度器已停止")
 
     async def _do_delivery(self) -> None:
-        """执行搬史任务（原子性标记，避免状态不一致）"""
+        """执行搬史任务（原子性标记，避免状态不一致，按分数优先）"""
         logger.info("开始定时搬史...")
 
         try:
-            # 1. 获取待推送项目
-            projects = self.data_store.get_pending_delivery(
-                count=self.delivery_count,
-                min_level=self.min_shit_level,
-            )
+            # 1. 为每个目标获取分数最高的待推送项目
+            # （已过滤已推送到该目标的项目）
+            all_projects = []
+            for target in self.targets:
+                target_id = target.get("id")
+                projects = self.data_store.get_highest_score_projects(
+                    count=self.delivery_count,
+                    min_level=self.min_shit_level,
+                    target_id=target_id,
+                )
+                all_projects.extend(projects)
+
+            # 去重：同一项目可能适合多个目标
+            seen = set()
+            projects = []
+            for p in all_projects:
+                fn = p.get("full_name")
+                if fn and fn not in seen:
+                    seen.add(fn)
+                    projects.append(p)
+
+            # 限制数量
+            projects = projects[:self.delivery_count]
 
             if not projects:
                 logger.info("没有待推送的项目")
                 return
 
-            logger.info(f"准备推送 {len(projects)} 个项目")
+            logger.info(f"准备推送 {len(projects)} 个分数最高的项目")
 
             # 2. 推送到每个目标（原子性标记，避免状态不一致）
             for project in projects:
@@ -131,6 +149,11 @@ class DeliveryScheduler:
                 for target in self.targets:
                     target_id = target.get("id")
                     target_type = target.get("type", "group")
+
+                    # 检查是否已推送到该目标
+                    if self.data_store.is_project_delivered_to_target(full_name, target_id):
+                        logger.debug(f"{full_name} 已推送到 {target_id}，跳过")
+                        continue
 
                     try:
                         # 生成消息
@@ -311,11 +334,28 @@ AI点评: {summary}
 
         logger.info(f"手动触发搬史: {delivery_count}个项目到{len(delivery_targets)}个目标")
 
-        # 获取项目
-        projects = self.data_store.get_pending_delivery(
-            count=delivery_count,
-            min_level=self.min_shit_level,
-        )
+        # 获取分数最高的项目（已过滤已推送到目标的项目）
+        all_projects = []
+        for target in delivery_targets:
+            target_id = target.get("id")
+            projects = self.data_store.get_highest_score_projects(
+                count=delivery_count,
+                min_level=self.min_shit_level,
+                target_id=target_id,
+            )
+            all_projects.extend(projects)
+
+        # 去重
+        seen = set()
+        projects = []
+        for p in all_projects:
+            fn = p.get("full_name")
+            if fn and fn not in seen:
+                seen.add(fn)
+                projects.append(p)
+
+        # 限制数量
+        projects = projects[:delivery_count]
 
         if not projects:
             logger.info("没有待推送的项目")
@@ -332,7 +372,6 @@ AI点评: {summary}
                 logger.info(f"[分析师] 项目 {project.get('full_name')} 没有分析数据，开始分析...")
                 try:
                     from ..utils.repo_downloader import RepoDownloader
-                    from ..utils.github_client import GitHubClient
                     
                     repo_downloader = RepoDownloader()
                     full_name = project.get("full_name", "")
@@ -377,6 +416,11 @@ AI点评: {summary}
             for target in delivery_targets:
                 target_id = target.get("id")
                 target_type = target.get("type", "group")
+
+                # 检查是否已推送到该目标
+                if self.data_store.is_project_delivered_to_target(full_name, target_id):
+                    logger.debug(f"{full_name} 已推送到 {target_id}，跳过")
+                    continue
 
                 try:
                     message = await self._generate_message(project)

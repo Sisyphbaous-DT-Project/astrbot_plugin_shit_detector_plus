@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """定时任务模块"""
 
-from .search_scheduler import SearchScheduler
+from .cleanup_scheduler import CleanupScheduler
 from .delivery_scheduler import DeliveryScheduler
+from .search_scheduler import SearchScheduler
 
-__all__ = ["SearchScheduler", "DeliveryScheduler"]
+__all__ = ["CleanupScheduler", "DeliveryScheduler", "SearchScheduler"]
