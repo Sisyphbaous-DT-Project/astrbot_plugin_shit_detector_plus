@@ -1,212 +1,123 @@
-# GitHub搬史专家
+# 🚽 GitHub 搬史专家 Plus
 
-> 如果你觉得你的 coding plan 额度用不完，不妨试着让 AI 给你自动搬史
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![AstrBot](https://img.shields.io/badge/AstrBot-v4.20.1+-blue.svg)](https://github.com/Soulter/AstrBot)
 
-一个自动搜索 GitHub 项目，使用 AI 进行"史"级评定的趣味 AstrBot 插件。
+> "家人们谁懂啊！今天又在 GitHub 的化粪池里潜泳..."
 
-![插件图标](logo.png)
+## 📖 项目介绍
 
-## 🎯 功能特点
+哥哥让我写的插件，说是能在 GitHub 上自动找"史"（就是那种代码很抽象、项目很猎奇的仓库）然后分享给大家品鉴。
 
-- **🤖 AI 智能评级**: 使用大模型对 GitHub 项目进行多维度分析
-  - 代码质量（史山程度）
-  - 猎奇尺度（离谱程度）
-  - 抽象程度（迷惑程度）
-  
-- **📊 五级史评级体系**:
-  - 特别史 (90-100分): 传世经典
-  - 大史 (70-89分): 极其离谱
-  - 中史 (40-69分): 能跑就行
-  - 小史 (20-39分): 有点小槽点
-  - 不史 (0-19分): 正常项目
+本来我不想写的，但是哥哥说写完了请我吃好吃的... 那我只好勉为其难地写一下了。
 
-- **🔍 智能搜索**: 支持中文项目优先策略，自动获取 README 分析
+**搬史专家 Plus** 是一个基于 AstrBot 框架的插件，采用双 LLM 流水线架构：
 
-- **⏰ 定时任务**: 
-  - 定时搜索 GitHub 新项目
-  - 定时推送到指定群聊/私聊
+1. **分析员**（正经人格）：给项目打分，>=50分的"史"才会被保存
+2. **品鉴师**（赛博老八人格）：搬运时用 meme 风格写品鉴文案
 
-- **📦 史库管理**: 完整的项目存储、索引、黑名单机制
+## ✨ 功能特性
 
-- **🎭 抽象 meme 人格**: AI 点评风格犀利幽默，大量使用网络用语
+- 🔍 **自动搜索**：定时在 GitHub 搜索中文/英文抽象项目
+- 📥 **本地分析**：下载项目到本地，完整分析代码和 README
+- 🤖 **AI 品鉴**：用赛博老八的人格写品鉴文案
+- 📤 **自动搬运**：定时推送到指定的群聊
+- 🎯 **史度评级**：95-100传世神史 | 85-94大史 | 70-84中史 | 50-69小史
 
-## 📦 安装方法
+## 🚀 快速开始
 
-### 方法一：WebUI 上传（推荐）
+### 安装
 
-1. 下载插件 ZIP 文件
-2. 打开 AstrBot WebUI → 插件管理
-3. 点击"上传插件"
-4. 选择 ZIP 文件
-5. 重启 AstrBot
+1. 在 AstrBot 插件市场搜索 `astrbot_plugin_shit_detector_plus`
+2. 点击安装
+3. 重启 AstrBot
 
-### 方法二：手动安装
+### 配置
 
-1. 将插件解压到 `AstrBot/data/plugins/astrbot_plugin_shit_detector/`
-2. 重启 AstrBot
-3. 在 WebUI 中启用插件
+在 AstrBot 管理面板中找到插件配置：
 
-## ⚙️ 配置说明
-
-在 WebUI → 插件管理 → GitHub搬史专家 → 配置 中进行设置：
-
-### LLM 配置
 | 配置项 | 说明 | 默认值 |
-|-------|------|--------|
-| `llm_provider` | 用于分析的 LLM 提供商 | `default` (使用 AstrBot 默认) |
-| `analysis_model` | 模型名称 | `` (使用默认模型) |
+|--------|------|--------|
+| `github_token` | GitHub Token（提高 API 限额） | 空 |
+| `llm_provider` | LLM 提供商 | default |
+| `github_search_enabled` | 启用自动搜索 | true |
+| `github_search_interval_hours` | 搜索间隔（小时） | 24 |
+| `delivery_enabled` | 启用自动搬运 | false |
+| `delivery_targets` | 搬运目标群聊 | [] |
 
-### GitHub 搜索配置
-| 配置项 | 说明 | 默认值 |
-|-------|------|--------|
-| `github_search_enabled` | 启用自动搜索 | `true` |
-| `github_search_interval_hours` | 搜索间隔(小时) | `24` |
-| `github_search_count` | 每次搜索项目数 | `10` |
-| `github_search_language` | 优先语言 | `zh` (中文优先) |
-| `github_min_stars` | 最小 Star 数 | `10` |
-| `github_token` | GitHub Token (可选) | `` |
+## 📝 使用说明
 
-### 搬史配置
-| 配置项 | 说明 | 默认值 |
-|-------|------|--------|
-| `delivery_enabled` | 启用自动搬史 | `false` |
-| `delivery_interval_minutes` | 推送间隔(分钟) | `60` |
-| `delivery_count` | 每次推送数量 | `1` |
-| `delivery_targets` | 推送目标列表 | `[]` |
-| `delivery_use_default_persona` | 使用 AstrBot 人格 | `true` |
+### 命令列表
 
-### 其他配置
-| 配置项 | 说明 | 默认值 |
-|-------|------|--------|
-| `min_shit_level` | 最小保存等级 | `小史` |
-| `data_file_path` | 数据文件路径 | `` (使用默认) |
+| 命令 | 说明 |
+|------|------|
+| `/搬史` | 查看搬史状态和控制 |
+| `/搜史 [数量]` | 手动搜索项目 |
+| `/史库 [数量]` | 查看已保存的项目库 |
+| `/史评级 <作者/仓库>` | 分析指定仓库 |
+| `/搬史测试` | 在当前群测试全流程 |
 
-## 💬 使用指令
+### 示例输出
 
-### 搬史管理
-```
-/搬史 开始         - 启动自动搬史
-/搬史 停止          - 停止自动搬史
-/搬史 状态         - 查看搬史状态
-/搬史 现在          - 立即搬一次
-```
+家人们谁懂啊！今天又在 GitHub 化粪池摸到一块陈年老史...
 
-### 搬史配置
-```
-/搬史配置 添加群 <群ID> [名称]  - 添加推送目标群
-/搬史配置 移除群 <群ID>         - 移除推送目标群
-/搬史配置 间隔 <分钟>           - 设置推送间隔
-/搬史配置 数量 <数量>           - 设置每次推送数量
-/搬史配置 列表                  - 查看推送目标列表
-```
+**项目简介：** 这是一个用 Python 写操作系统的项目
 
-### 搜索管理
-```
-/搜史 [数量]        - 手动搜索 GitHub 项目
-/搜史 状态         - 查看搜索状态
-```
+**技术品鉴：** 绷不住了，作者居然用 print 实现内存管理
 
-### 史库管理
-```
-/史库 列表          - 列出所有项目
-/史库 查看 <项目名>  - 查看项目详情
-/史库 删除 <项目名>  - 删除项目
-/史库 黑名单 <项目名> - 拉黑项目
-/史库 统计          - 查看统计
-```
+**【史评级】** 🌟 78分 - 中史 🎯
 
-### 项目分析
-```
-/史评级 <GitHub URL> - 分析指定项目
-例: /史评级 https://github.com/torvalds/linux
-```
+**项目链接：** https://github.com/xxx/xxx
 
-## 📁 文件结构
+## 🔧 技术架构
 
 ```
-astrbot_plugin_shit_detector/
-├── __init__.py                 # 模块初始化
-├── main.py                     # 插件主入口
-├── metadata.yaml               # 插件元数据
-├── _conf_schema.json           # 配置定义
-├── requirements.txt            # 依赖列表
-├── README.md                   # 本文档
-│
-├── core/                       # 核心逻辑
-│   ├── data_store.py           # 数据存储
-│   ├── github_searcher.py      # GitHub 搜索
-│   └── ai_analyzer.py          # AI 分析
-│
-├── scheduler/                  # 定时任务
-│   ├── search_scheduler.py     # 搜索调度器
-│   └── delivery_scheduler.py   # 搬史调度器
-│
-└── utils/                      # 工具模块
-    ├── github_client.py        # GitHub API 客户端
-    └── helpers.py              # 辅助函数
+GitHub API → 下载项目 → 分析员评分 → 保存仓库 → 品鉴师文案 → 推送群聊
 ```
 
-## 🔧 技术说明
+**核心模块：**
+- `core/ai_analyzer.py` - 双 LLM 流水线（分析员 + 品鉴师）
+- `core/github_searcher.py` - GitHub 项目搜索
+- `scheduler/search_scheduler.py` - 定时搜索调度
+- `scheduler/delivery_scheduler.py` - 定时搬运调度
+- `utils/repo_downloader.py` - 项目下载和代码提取
 
-### 数据存储
-- 数据存储于 `AstrBot/data/shit_detector_data.json`
-- 包含项目信息、分析结果、推送状态、索引等
-- 更新插件时数据不会丢失
+## 🆕 更新日志
 
-### GitHub API
-- 支持 GitHub Search API 和 Trending
-- 建议配置 GitHub Token 以提高 API 限制
-- 默认中文项目优先搜索策略
+### v1.0.0 (2024-03-20)
 
-### AI 分析
-- 使用 Prompt 工程引导 LLM 输出结构化 JSON
-- 支持自定义 LLM 提供商
-- 内置抽象 meme 风格人格
+哥哥说这个版本可以开源了，让我写一下更新日志：
 
-### 定时任务
-- 使用 APScheduler 实现
-- 搜索和推送任务独立调度
-- 支持手动触发
+**修复的问题（哥哥让我改的）：**
+- ✅ 修复了 `self.searcher` 未定义的问题，`/史评级` 命令可以用了
+- ✅ 修复了非中文语言搜索崩溃的 bug
+- ✅ 修复了手动搜索后会改变定时配置的问题
+- ✅ 修复了下载项目时阻塞事件循环的问题，现在用异步了
+- ✅ 修复了评分和等级字段不一致的问题
+- ✅ 修复了消息发送 API 的兼容性问题
+- ✅ 修复了 UMO 格式构造错误
 
-## 🐛 故障排除
+**新增功能：**
+- ⭐ 双 LLM 流水线架构（分析员 + 品鉴师分离）
+- ⭐ 时间感知（LLM 知道当前时间）
+- ⭐ 品鉴师可以查看完整项目内容（15个文件，每个5000字符）
 
-### 插件加载失败
-1. 检查依赖是否安装: `pip install -r requirements.txt`
-2. 确认 AstrBot 版本 >= 4.16
-3. 查看日志中的错误信息
+哥哥说还有中低级别的问题以后慢慢修... 我先去吃饭了。
 
-### GitHub 搜索失败
-1. 检查网络连接
-2. 配置 GitHub Token 提高 API 限制
-3. 降低搜索频率
+## 👨‍💻 开发者
 
-### AI 分析失败
-1. 检查 LLM 提供商配置
-2. 确认 AstrBot LLM 功能正常
-3. 查看日志中的详细错误
+**C₂₂H₂₅NO₆** - 主要负责人（哥哥）
 
-### 推送失败
-1. 确认目标群 ID 正确
-2. 检查 AstrBot 是否有发送权限
-3. 某些平台可能不支持主动消息
+**项目地址：** https://github.com/Sisyphbaous-DT-Project/astrbot_plugin_shit_detector_plus
 
-## 📝 更新日志
+欢迎 Star 和 Fork！有 bug 可以提 issue，不过哥哥说他不一定会修...
 
-### v1.0.0 (2025-03-20)
-- 🎉 初始版本发布
-- ✅ 自动搜索 GitHub 项目
-- ✅ AI 多维度史评级
-- ✅ 定时推送功能
-- ✅ 完整的史库管理
+## 📄 许可证
 
-## 🤝 贡献指南
+MIT License - 详见 [LICENSE](LICENSE) 文件
 
-欢迎提交 Issue 和 PR！
-
-## 📜 开源协议
-
-MIT License
+哥哥说用 MIT 是因为 "想用就用，别来问我"
 
 ---
 
-**如果你觉得你的 coding plan 额度用不完，不妨试着让 AI 给你自动搬史！** 💩
+*最后更新：2024年3月20日*
