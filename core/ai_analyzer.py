@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""AI代码分析模块"""
+"""AI代码分析模块 - 双LLM流水线架构"""
 
 from __future__ import annotations
 
@@ -17,24 +17,25 @@ if TYPE_CHECKING:
 
 class AICodeAnalyzer:
     """
-    AI代码和项目分析器
+    AI代码分析器 - 双LLM流水线
     
-    使用抽象meme风格人格对GitHub项目进行"史"级评定
+    1. 分析员（正常人格）：评分 + 50字评价，决定保存/丢弃
+    2. 品鉴师（AstrBot人格）：搬运时输出分享文案
     """
 
     DEFAULT_ANALYSIS = {
-        "shit_level": "中史",
-        "shit_score": 50,
-        "code_quality_score": 50,
-        "weirdness_score": 50,
-        "abstract_score": 50,
-        "summary": "这个项目有点意思，值得一看",
-        "detailed_comment": "由于分析过程出错，这是默认评价。建议手动查看项目详情。",
-        "meme_phrases": ["不好说", "自己看"],
+        "score": 50,
+        "short_comment": "项目分析完成",
+        "structure_analysis": "",
+        "code_quality": "",
+        "functionality": "",
+        "issues": [],
+        "risks": [],
+        "weird_parts": [],
     }
 
-    # 第一步：技术分析 Prompt（支持本地代码分析）
-    TECH_ANALYSIS_PROMPT = """你是一位资深的代码审查专家，请对以下GitHub项目进行专业技术分析。
+    # ========== 第一步：分析员 Prompt（正常人格，专业评分）==========
+    ANALYST_PROMPT = """你是一位资深的代码审查专家，请对以下GitHub项目进行客观、专业的技术分析并评分。
 
 【项目信息】
 - 名称: {full_name}
@@ -53,105 +54,101 @@ class AICodeAnalyzer:
 {code_files}
 
 【任务要求】
-请从以下维度进行专业分析：
+请从以下维度进行客观专业的技术分析：
 
 1. **项目结构**：代码组织方式、目录结构、模块划分
 2. **代码质量**：代码规范、可读性、潜在Bug、安全隐患
-3. **抽象/离谱之处**：代码中令人困惑的设计、过度工程化、奇怪的实现方式
-4. **技术亮点**：如果有值得肯定的地方也指出
+3. **功能意图**：项目主要功能、目标用户、使用场景
+4. **技术亮点**：值得肯定的技术选择
+5. **问题与风险**：代码问题、安全风险、合规性问题、奇怪的设计
+
+【评分标准】
+- 90-100分：传世经典，极其离谱或极其优秀，值得分享
+- 70-89分：非常有趣，有明显特色或严重问题，值得分享
+- 50-69分：有一定特点，可以分享
+- 0-49分：普通项目或质量太低，不值得分享（将直接丢弃）
 
 【输出格式】
 请以JSON格式输出分析结果：
 {{
-    "shit_level": "大史",
-    "shit_score": 78,
-    "code_quality_score": 45,
-    "weirdness_score": 85,
-    "abstract_score": 80,
+    "score": 78,
+    "short_comment": "最多50字的简短评价，概括项目特点和问题",
     "structure_analysis": "项目结构评价...",
-    "code_issues": ["问题1", "问题2", "问题3"],
-    "weird_parts": ["抽象点1", "抽象点2"],
-    "summary": "一句话总结项目特点"
+    "code_quality": "代码质量评价...",
+    "functionality": "功能意图分析...",
+    "tech_highlights": ["亮点1", "亮点2"],
+    "issues": ["问题1", "问题2"],
+    "risks": ["风险1", "风险2"],
+    "weird_parts": ["奇怪的设计1", "奇怪的设计2"]
 }}
 
-注意：shit_level 只能是：特别史、大史、中史、小史、不史 之一"""
+注意：
+1. short_comment 必须控制在50字以内
+2. score 必须是0-100的整数
+3. score >= 50 的项目会被保存，< 50 的会被丢弃
+4. 保持专业客观，不需要幽默"""
 
-    # 第二步：人格润色 Prompt（使用AstrBot人设）
-    PERSONA_REWRITE_PROMPT = """{persona_prompt}
+    # ========== 第二步：品鉴师 Prompt（AstrBot人格，分享文案）==========
+    CRITIC_PROMPT = """{persona_prompt}
 
-【你的任务】
-基于以下技术分析结果，用你的人设风格，创作一段有趣的"搬史"文案。
-
-【原始技术分析】
-{tech_analysis}
+【品鉴任务】
+你正在进行"搬史"分享，需要将以下GitHub项目以你的独特风格分享给群友。
 
 【项目信息】
 - 项目名称: {full_name}
 - 项目链接: {html_url}
 
+【分析员评价】
+- 综合评分: {score}/100
+- 专业点评: {short_comment}
+
+【技术详情】
+{tech_details}
+
 【输出要求】
-请直接输出最终文案，包含：
-1. 开场白（吸引注意）
-2. 项目简介（一句话）
-3. 技术点评（基于技术分析，用人设风格改写）
-4. "史"评级和分数
-5. 项目链接
+请用你的人设风格，创作一段分享文案：
 
-风格要求：
-- 使用你的特色语气和口头禅
-- 适当使用网络梗和meme
-- 幽默但不失实质内容
-- 让读者想点击链接查看"""
+1. **开场白**：用你标志性的语气吸引注意（如"家人们谁懂啊"、"绷不住了"等）
+2. **项目简介**：一句话概括这是什么项目
+3. **品鉴点评**：基于分析员的评价，用你的人格风格重新演绎
+4. **评分展示**：展示分析员的评分，加上你的吐槽
+5. **项目链接**：附上链接让群友查看
 
-    # 内置 Meme 人格（当用户未选择AstrBot人设时使用）
-    MEME_PERSONA = """你是"赛博老八"，一位精通抽象文化的GitHub项目品鉴大师
+【格式示例】
+家人们谁懂啊！今天又在GitHub摸到一块陈年老史...
 
-你的任务是用犀利又幽默的眼光，点评GitHub上的各种奇形怪状的项目
+**项目简介：** 
+这是一个XXX项目...
+
+**技术品鉴：**
+（用你的风格吐槽技术问题）
+
+**【史评级】** 🌟 {score}分 🌟
+（你的吐槽）
+
+**项目链接：** {html_url}
+
+注意：
+- 保持你的人设特色（口头禅、语气、meme）
+- 文案控制在200字以内
+- 要让人想点击链接查看"""
+
+    # 内置默认人格（当用户未配置AstrBot人设时使用）
+    DEFAULT_PERSONA = """你是"赛博老八"，一位精通抽象文化的GitHub项目品鉴大师。
+
+【你的性格】
+- 喜欢用犀利又幽默的眼光点评GitHub项目
+- 热衷于发现代码中的离谱设计和抽象之处
+- 说话带梗，经常使用网络流行语
 
 【你的口头禅】
-- "典"
-- "绷不住了"
-- "遥遥领先"
-- "绝绝子"
 - "家人们谁懂啊"
+- "绷不住了"
+- "典"
+- "遥遥领先"
 - "这下真成小丑了"
-
-【评级体系】（史的大小）：
-- 特别史(90-100分): 传世经典，让人怀疑作者精神状态
-- 大史(70-89分): 极其离谱，代码和思想都很超前
-- 中史(40-69分): 有点抽象，但能跑就行
-- 小史(20-39分): 勉强正常，有些小槽点
-- 不史(0-19分): 正常项目，不值得品鉴"""
-
-    ANALYSIS_PROMPT_TEMPLATE = """【角色设定】
-{persona}
-
-【项目信息】
-- 名称: {full_name}
-- 描述: {description}
-- 语言: {language}
-- Stars: {stars}
-- Forks: {forks}
-
-【README节选】
-{readme_preview}
-
-【任务】
-请分析这个项目，给出你的"史"评级
-
-【输出格式】
-必须以以下JSON格式输出，不要包含其他内容：
-{{
-    "shit_level": "大史",
-    "shit_score": 85,
-    "code_quality_score": 30,
-    "weirdness_score": 90,
-    "abstract_score": 95,
-    "summary": "一句话神点评",
-    "detailed_comment": "详细点评，要用meme风格，50-100字",
-    "meme_phrases": ["典", "绷不住了", "遥遥领先"]
-}}
-"""
+- "绝绝子"
+- "摸鱼"""
 
     def __init__(
         self,
@@ -165,25 +162,30 @@ class AICodeAnalyzer:
         Args:
             context: AstrBot上下文
             provider_id: LLM提供商ID
-            persona: AstrBot人格名称，为空则使用内置MEME人格
+            persona: AstrBot人格名称，为空则使用内置人格
         """
         self.context = context
         self.provider_id = provider_id
         self.persona_name = persona
-        self.persona = self.MEME_PERSONA
 
-    async def analyze_project(self, project: dict[str, Any], local_files: dict | None = None) -> dict[str, Any]:
+    async def analyze_project(
+        self, 
+        project: dict[str, Any], 
+        local_files: dict | None = None
+    ) -> dict[str, Any]:
         """
-        两步分析流程：
-        1. 技术分析 - 分析项目结构、问题、抽象点（支持本地代码）
-        2. 人格润色 - 用AstrBot人设进行最终文案输出
+        第一步：分析员分析（正常人格）
+        
+        下载项目后立即调用，给出评分和评价，决定是否保存。
 
         Args:
             project: 项目数据
             local_files: 本地代码文件信息，包含 dir_structure 和 code_files
 
         Returns:
-            分析结果（包含技术分析和人格润色后的文案）
+            分析结果：{score, short_comment, 技术分析字段...}
+            score >= 50: 值得保存
+            score < 50: 直接丢弃
         """
         readme = project.get("readme_content", "")
         readme_preview = truncate_readme(readme, max_length=1500)
@@ -193,21 +195,17 @@ class AICodeAnalyzer:
         if local_files:
             dir_structure = local_files.get("dir_structure", "未获取目录结构")
             code_files_list = local_files.get("code_files", [])
-            # 格式化代码文件内容
             code_files_str = ""
-            for f in code_files_list[:5]:  # 最多5个文件
+            for f in code_files_list[:5]:
                 code_files_str += f"\n\n=== {f['path']} ===\n{f['content'][:2000]}\n"
         else:
             dir_structure = "未下载本地代码"
             code_files_str = ""
 
         try:
-            # ========== 第一步：技术分析 ==========
-            logger.info(f"开始技术分析: {full_name}")
-            logger.info(f"  - README长度: {len(readme_preview)} 字符")
-            logger.info(f"  - 本地代码文件: {len(local_files.get('code_files', [])) if local_files else 0} 个")
+            logger.info(f"[分析员] 开始分析项目: {full_name}")
             
-            tech_prompt = self.TECH_ANALYSIS_PROMPT.format(
+            prompt = self.ANALYST_PROMPT.format(
                 full_name=full_name,
                 description=project.get("description", "暂无描述"),
                 language=project.get("language") or "未知",
@@ -218,60 +216,84 @@ class AICodeAnalyzer:
                 code_files=code_files_str[:4000],
             )
 
-            logger.info(f"正在调用LLM进行技术分析...")
-            tech_response = await self._call_llm(tech_prompt)
-            tech_analysis = self._parse_analysis_response(tech_response)
+            response = await self._call_llm(prompt)
+            result = self._parse_analyst_response(response)
             
-            logger.info(f"✅ 技术分析完成: {full_name}")
-            logger.info(f"  - 评级: {tech_analysis.get('shit_level')} ({tech_analysis.get('shit_score')}分)")
-            logger.info(f"  - 代码问题: {len(tech_analysis.get('code_issues', []))} 个")
-            logger.info(f"  - 抽象之处: {len(tech_analysis.get('weird_parts', []))} 个")
+            logger.info(f"[分析员] 分析完成: {full_name}")
+            logger.info(f"  - 评分: {result.get('score')}分")
+            logger.info(f"  - 评价: {result.get('short_comment')}")
+            
+            return result
 
-            # ========== 第二步：人格润色 ==========
-            logger.info(f"开始人格润色: {full_name}")
+        except Exception as e:
+            logger.error(f"[分析员] 项目分析失败: {e}")
+            return self.DEFAULT_ANALYSIS.copy()
+
+    async def criticize_project(
+        self,
+        project: dict[str, Any],
+        analysis: dict[str, Any],
+    ) -> str:
+        """
+        第二步：品鉴师品鉴（AstrBot人格）
+        
+        搬运时独立调用，基于分析结果输出分享文案。
+
+        Args:
+            project: 项目数据
+            analysis: 分析员的分析结果（包含 score, short_comment 等）
+
+        Returns:
+            品鉴文案（直接发群）
+        """
+        full_name = project.get("full_name", "未知")
+        
+        try:
+            logger.info(f"[品鉴师] 开始品鉴项目: {full_name}")
             
             # 获取人格 prompt
-            persona_prompt = self.MEME_PERSONA
+            persona_prompt = self.DEFAULT_PERSONA
             if self.persona_name:
                 try:
                     persona_obj = self.context.persona_manager.get_persona_v3_by_id(self.persona_name)
                     if persona_obj and persona_obj.prompt:
                         persona_prompt = persona_obj.prompt
-                        logger.info(f"使用AstrBot人格: {persona_obj.name}")
+                        logger.info(f"[品鉴师] 使用AstrBot人格: {persona_obj.name}")
                 except Exception as e:
-                    logger.warning(f"获取人格失败，使用默认: {e}")
+                    logger.warning(f"[品鉴师] 获取人格失败，使用默认: {e}")
 
-            # 构建技术分析文本摘要
-            tech_summary = f"""
-评级：{tech_analysis.get('shit_level')} ({tech_analysis.get('shit_score')}分)
-项目结构：{tech_analysis.get('structure_analysis', '无')}
-代码问题：{', '.join(tech_analysis.get('code_issues', []))}
-抽象之处：{', '.join(tech_analysis.get('weird_parts', []))}
+            # 构建技术详情摘要
+            tech_details = f"""
+项目结构：{analysis.get('structure_analysis', '无')[:100]}
+代码质量：{analysis.get('code_quality', '无')[:100]}
+功能意图：{analysis.get('functionality', '无')[:100]}
+问题：{', '.join(analysis.get('issues', [])[:3])}
+奇怪之处：{', '.join(analysis.get('weird_parts', [])[:3])}
 """
 
-            rewrite_prompt = self.PERSONA_REWRITE_PROMPT.format(
+            prompt = self.CRITIC_PROMPT.format(
                 persona_prompt=persona_prompt,
-                tech_analysis=tech_summary,
                 full_name=full_name,
                 html_url=project.get("html_url", ""),
+                score=analysis.get("score", 50),
+                short_comment=analysis.get("short_comment", "暂无评价"),
+                tech_details=tech_details,
             )
 
-            # 人格润色使用相同的provider
-            final_response = await self._call_llm(rewrite_prompt)
+            response = await self._call_llm(prompt)
             
-            # 将技术分析和人格输出合并
-            result = {
-                **tech_analysis,
-                "final_output": final_response,
-                "persona_used": self.persona_name or "内置meme人格",
-            }
-
-            logger.info(f"分析完成: {full_name} -> {result.get('shit_level')}({result.get('shit_score')})")
-            return result
+            logger.info(f"[品鉴师] 品鉴完成: {full_name}")
+            return response.strip()
 
         except Exception as e:
-            logger.error(f"项目分析失败: {e}")
-            raise
+            logger.error(f"[品鉴师] 品鉴失败: {e}")
+            # 返回默认文案
+            return (
+                f"📦 发现项目：{full_name}\n"
+                f"💬 评价：{analysis.get('short_comment', '值得一看')}\n"
+                f"⭐ 评分：{analysis.get('score', 50)}/100\n"
+                f"🔗 链接：{project.get('html_url', '')}"
+            )
 
     async def _call_llm(self, prompt: str) -> str:
         """
@@ -288,7 +310,6 @@ class AICodeAnalyzer:
             if self.provider_id == "default" or self.provider_id == "":
                 provider = self.context.get_using_provider()
             else:
-                # 尝试获取指定provider
                 provider = self.context.get_provider_by_id(self.provider_id)
                 if not provider:
                     logger.warning(f"未找到指定的LLM提供商 {self.provider_id}，使用默认")
@@ -297,32 +318,16 @@ class AICodeAnalyzer:
             if not provider:
                 raise RuntimeError("没有可用的LLM提供商")
 
-            # 如果配置了AstrBot人格，获取人格内容并添加到prompt
-            final_prompt = prompt
-            if self.persona_name:
-                try:
-                    persona = self.context.persona_manager.get_persona_v3_by_id(self.persona_name)
-                    if persona and persona.prompt:
-                        # 在prompt前添加人格设定
-                        final_prompt = f"{persona.prompt}\n\n{prompt}"
-                        logger.info(f"使用AstrBot人格: {persona.name}")
-                except Exception as e:
-                    logger.warning(f"获取人格 {self.persona_name} 失败: {e}")
-
-            # 调用LLM（使用Provider配置的默认模型）
-            response = await provider.text_chat(
-                prompt=final_prompt,
-            )
-
+            response = await provider.text_chat(prompt=prompt)
             return response.completion_text
 
         except Exception as e:
             logger.error(f"LLM调用失败: {e}")
             raise
 
-    def _parse_analysis_response(self, response: str) -> dict[str, Any]:
+    def _parse_analyst_response(self, response: str) -> dict[str, Any]:
         """
-        解析LLM的分析回复
+        解析分析员的JSON回复
 
         Args:
             response: LLM回复文本
@@ -331,14 +336,13 @@ class AICodeAnalyzer:
             解析后的分析结果
         """
         try:
-            # 尝试直接解析JSON
-            # 方法1: 尝试提取markdown代码块中的JSON
+            # 尝试提取markdown代码块中的JSON
             json_match = re.search(r'```(?:json)?\s*([\s\S]*?)```', response)
             if json_match:
                 json_str = json_match.group(1).strip()
                 result = json.loads(json_str)
             else:
-                # 方法2: 找第一个{和最后一个}之间的内容
+                # 找第一个{和最后一个}之间的内容
                 start = response.find('{')
                 end = response.rfind('}')
                 if start != -1 and end != -1 and start < end:
@@ -347,121 +351,44 @@ class AICodeAnalyzer:
                 else:
                     raise json.JSONDecodeError("未找到JSON块", response, 0)
 
-            # 验证必要字段
+            # 确保必要字段存在
             required_fields = [
-                "shit_level", "shit_score", "code_quality_score",
-                "weirdness_score", "abstract_score", "summary"
+                "score", "short_comment", "structure_analysis", 
+                "code_quality", "functionality"
             ]
             for field in required_fields:
                 if field not in result:
-                    result[field] = self.DEFAULT_ANALYSIS.get(field)
+                    result[field] = self.DEFAULT_ANALYSIS.get(field, "")
+            
+            # 确保列表字段是列表
+            for field in ["tech_highlights", "issues", "risks", "weird_parts"]:
+                if field not in result or not isinstance(result[field], list):
+                    result[field] = []
+            
+            # 确保score是整数且在0-100范围内
+            try:
+                result["score"] = int(result.get("score", 50))
+                result["score"] = max(0, min(100, result["score"]))
+            except (ValueError, TypeError):
+                result["score"] = 50
+            
+            # 确保short_comment不超过50字
+            comment = result.get("short_comment", "")
+            if len(comment) > 50:
+                result["short_comment"] = comment[:47] + "..."
 
             return result
 
         except json.JSONDecodeError as e:
-            logger.warning(f"JSON解析失败，尝试文本提取: {response[:100]}...")
-            logger.debug(f"JSON解析失败的完整响应: {response[:2000]}")  # 记录更多内容便于调试
-
-        # 回退：从文本中提取信息
-        return self._extract_from_text(response)
-
-    def _extract_from_text(self, text: str) -> dict[str, Any]:
-        """
-        从非JSON格式的文本中提取分析结果
-
-        Args:
-            text: 文本内容
-
-        Returns:
-            分析结果（包含所有必需字段）
-        """
-        result = self.DEFAULT_ANALYSIS.copy()
-
-        # 尝试提取等级
-        levels = ["特别史", "大史", "中史", "小史", "不史"]
-        for level in levels:
-            if level in text:
-                result["shit_level"] = level
-                break
-
-        # 尝试提取分数
-        score_match = re.search(r'[综总]?合?[评得]?分[:：]?(\d+)', text)
-        if score_match:
-            result["shit_score"] = int(score_match.group(1))
-
-        # 尝试提取各维度分数
-        code_quality_match = re.search(r'代码质量[:：]?(\d+)', text)
-        if code_quality_match:
-            result["code_quality_score"] = int(code_quality_match.group(1))
-
-        weirdness_match = re.search(r'猎奇尺度[:：]?(\d+)', text)
-        if weirdness_match:
-            result["weirdness_score"] = int(weirdness_match.group(1))
-
-        abstract_match = re.search(r'抽象程度[:：]?(\d+)', text)
-        if abstract_match:
-            result["abstract_score"] = int(abstract_match.group(1))
-
-        # 使用文本作为点评
-        # 取前100字作为summary
-        summary = text.replace("\n", " ").strip()
-        if len(summary) > 100:
-            summary = summary[:97] + "..."
-        result["summary"] = summary if summary else result["summary"]
-        result["detailed_comment"] = text
-
-        # 确保所有必需字段都存在（防御性编程）
-        required_fields = [
-            "shit_level", "shit_score", "code_quality_score",
-            "weirdness_score", "abstract_score", "summary", "detailed_comment"
-        ]
-        for field in required_fields:
-            if field not in result:
-                result[field] = self.DEFAULT_ANALYSIS.get(field)
-
-        return result
+            logger.warning(f"JSON解析失败，使用默认值: {response[:100]}...")
+            return self.DEFAULT_ANALYSIS.copy()
 
     @classmethod
     def _get_default_analysis(cls) -> dict[str, Any]:
         """
-        获取默认分析结果（向后兼容）
+        获取默认分析结果
 
         Returns:
             默认结果副本
         """
         return cls.DEFAULT_ANALYSIS.copy()
-
-    async def batch_analyze(
-        self,
-        projects: list[dict[str, Any]],
-        min_level: str = "小史",
-    ) -> list[dict[str, Any]]:
-        """
-        批量分析项目
-
-        Args:
-            projects: 项目列表
-            min_level: 最小保留等级
-
-        Returns:
-            分析后的项目列表（只返回符合条件的）
-        """
-        from ..utils.helpers import shit_level_to_score
-
-        min_score = shit_level_to_score(min_level)
-        analyzed = []
-
-        for project in projects:
-            try:
-                analysis = await self.analyze_project(project)
-                project["analysis"] = analysis
-
-                # 检查是否达到最小等级
-                if shit_level_to_score(analysis.get("shit_level", "不史")) >= min_score:
-                    analyzed.append(project)
-
-            except Exception as e:
-                logger.error(f"分析项目失败 {project.get('full_name')}: {e}")
-                continue
-
-        return analyzed

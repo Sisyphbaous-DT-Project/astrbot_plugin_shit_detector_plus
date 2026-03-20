@@ -13,7 +13,6 @@ from astrbot.api.star import Context, Star
 
 from .core.ai_analyzer import AICodeAnalyzer
 from .core.data_store import ShitDataStore
-from .core.github_searcher import GitHubSearcher
 from .scheduler.delivery_scheduler import DeliveryScheduler
 from .scheduler.search_scheduler import SearchScheduler
 from .utils.github_client import GitHubClient
@@ -56,13 +55,6 @@ class ShitDetectorPlugin(Star):
         # 已分析项目集合（用于去重）
         self._analyzed_projects: set[str] = set()
 
-        # 初始化搜索器
-        self.searcher = GitHubSearcher(
-            data_store=self.data_store,
-            token=self.github_token,
-            min_stars=self.github_min_stars,
-        )
-
         # 初始化分析器
         self.analyzer = AICodeAnalyzer(
             context=context,
@@ -73,7 +65,6 @@ class ShitDetectorPlugin(Star):
         # 初始化调度器
         self.search_scheduler = SearchScheduler(
             data_store=self.data_store,
-            searcher=self.searcher,
             analyzer=self.analyzer,
             config=self._get_scheduler_config(),
         )
@@ -82,6 +73,7 @@ class ShitDetectorPlugin(Star):
             context=context,
             data_store=self.data_store,
             config=self._get_scheduler_config(),
+            analyzer=self.analyzer,
         )
 
         # 启动调度器
@@ -128,6 +120,7 @@ class ShitDetectorPlugin(Star):
             "github_search_count": self.search_count,
             "github_search_language": self.search_language,
             "github_min_stars": self.github_min_stars,
+            "github_token": self.github_token,
             "min_shit_level": self.min_shit_level,
             "delivery_enabled": self.delivery_enabled,
             "delivery_interval_minutes": self.delivery_interval,
@@ -285,10 +278,9 @@ class ShitDetectorPlugin(Star):
         
         try:
             # 步骤1: 搜索项目（带去重）
-            yield event.plain_result("🔍 步骤1/4: 搜索GitHub项目...")
+            yield event.plain_result("🔍 步骤1/5: 搜索GitHub项目...")
             logger.info(f"[搬史测试] 开始搜索项目，当前已分析: {len(self._analyzed_projects)} 个")
             
-            # 使用 GitHubClient 直接搜索
             project = None
             async with GitHubClient(self.github_token) as client:
                 candidates = await client.search_chinese_projects(
@@ -297,11 +289,9 @@ class ShitDetectorPlugin(Star):
                     exclude_names=self._analyzed_projects
                 )
                 
-                # 获取第一个有效项目的详细信息
                 for item in candidates:
                     full_name = item.get("full_name", "")
                     if full_name not in self._analyzed_projects:
-                        # 获取README
                         owner, repo = full_name.split("/")
                         readme = await client.get_readme(owner, repo)
                         item["readme_content"] = readme
@@ -311,20 +301,18 @@ class ShitDetectorPlugin(Star):
             
             if not project:
                 yield event.plain_result("❌ 未找到新项目（所有项目都已分析过）")
-                logger.warning("[搬史测试] 未找到新项目")
                 return
             
             full_name = project.get("full_name", "未知")
             yield event.plain_result(f"✅ 找到新项目: {full_name}")
             
             # 步骤2: 下载项目
-            yield event.plain_result("📥 步骤2/4: 下载项目到本地...")
+            yield event.plain_result("📥 步骤2/5: 下载项目到本地...")
             logger.info(f"[搬史测试] 开始下载项目: {full_name}")
             
             repo_path = await self.repo_downloader.download(full_name)
             if not repo_path:
                 yield event.plain_result("❌ 项目下载失败")
-                logger.error(f"[搬史测试] 项目下载失败: {full_name}")
                 return
             
             yield event.plain_result(f"✅ 项目下载完成")
@@ -332,12 +320,11 @@ class ShitDetectorPlugin(Star):
             # 获取目录结构和代码文件
             dir_structure = self.repo_downloader.get_directory_structure(repo_path)
             code_files = self.repo_downloader.get_code_files(repo_path, max_files=10)
-            
             logger.info(f"[搬史测试] 获取到 {len(code_files)} 个代码文件")
             
-            # 步骤3: AI分析（使用本地代码）
-            yield event.plain_result("🤖 步骤3/4: AI分析项目代码...")
-            logger.info(f"[搬史测试] 开始AI分析...")
+            # 步骤3: 分析员分析（正常人格）
+            yield event.plain_result("🤖 步骤3/5: 分析员评估项目...")
+            logger.info(f"[搬史测试] 开始分析员评估...")
             
             local_files = {
                 "dir_structure": dir_structure,
@@ -345,46 +332,61 @@ class ShitDetectorPlugin(Star):
             }
             
             analysis = await self.analyzer.analyze_project(project, local_files)
-            project["analysis"] = analysis
+            score = analysis.get("score", 0)
+            short_comment = analysis.get("short_comment", "")
+            
+            logger.info(f"[搬史测试] 分析员评估完成: {score}分")
+            logger.info(f"[搬史测试] 评价: {short_comment}")
+            yield event.plain_result(f"✅ 分析员评分: {score}/100")
+            yield event.plain_result(f"💬 评价: {short_comment}")
+            
+            # 步骤4: 判断是否保存
+            if score < 50:
+                yield event.plain_result(f"⚠️ 步骤4/5: 评分低于50分，直接丢弃...")
+                logger.info(f"[搬史测试] 项目评分{score}<50，删除项目")
+                self.repo_downloader.delete(full_name)
+                yield event.plain_result(f"🗑️ 已删除项目: {full_name}")
+                return
+            
+            yield event.plain_result(f"✅ 步骤4/5: 评分达标，保存项目...")
             
             # 添加到已分析集合
             self._analyzed_projects.add(full_name)
             
-            # 保存到数据存储
+            # 保存到数据存储（标记为待搬运）
+            project["analysis"] = analysis
             await self.data_store.add_project(project)
             await self.data_store.update_analysis(full_name, analysis)
             
-            level = analysis.get("shit_level", "未知")
-            score = analysis.get("shit_score", 0)
-            logger.info(f"[搬史测试] AI分析完成: {level} ({score}分)")
-            yield event.plain_result(f"✅ 分析完成: 「{level}」({score}分)")
+            # 步骤5: 品鉴师品鉴（AstrBot人格）并推送
+            yield event.plain_result("🎭 步骤5/5: 品鉴师生成文案...")
+            logger.info(f"[搬史测试] 开始品鉴师品鉴...")
             
-            # 删除下载的项目
-            logger.info(f"[搬史测试] 删除本地项目: {full_name}")
-            self.repo_downloader.delete(full_name)
+            critic_output = await self.analyzer.criticize_project(project, analysis)
+            logger.info(f"[搬史测试] 品鉴师文案生成完成")
             
-            # 步骤4: 推送
-            yield event.plain_result("📤 步骤4/4: 推送到当前群聊...")
-            
+            # 推送消息
             try:
-                # 生成消息
-                message = await self.delivery_scheduler._generate_message(project)
-                # 直接使用 event 的 session 发送
                 from astrbot.api.event import MessageChain
-                chain = MessageChain().message(message)
+                chain = MessageChain().message(critic_output)
                 await self.context.send_message(event.session, chain)
                 yield event.plain_result(f"✅ 已推送到当前群")
             except Exception as e:
                 logger.error(f"推送失败: {e}")
                 yield event.plain_result(f"❌ 推送失败: {e}")
             
+            # 删除下载的项目（已搬运完成）
+            logger.info(f"[搬史测试] 删除本地项目: {full_name}")
+            self.repo_downloader.delete(full_name)
+            
             # 测试完成
             yield event.plain_result(
                 f"🎉 全流程测试完成！\n"
                 f"━━━━━━━━━━━━\n"
                 f"项目: {full_name}\n"
-                f"评级: 「{level}」({score}分)\n\n"
-                f"💡 该项目已添加到已分析列表，下次搜索时会跳过"
+                f"评分: {score}/100\n"
+                f"评价: {short_comment}\n\n"
+                f"💡 该项目已添加到已分析列表"
             )
             
         except Exception as e:

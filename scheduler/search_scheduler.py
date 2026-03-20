@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""搜索定时任务模块"""
+"""搜索定时任务模块 - 双LLM流水线架构"""
 
 from __future__ import annotations
 
@@ -10,10 +10,12 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 from astrbot.api import logger
 
+from ..utils.github_client import GitHubClient
+from ..utils.repo_downloader import RepoDownloader
+
 if TYPE_CHECKING:
     from ..core.ai_analyzer import AICodeAnalyzer
     from ..core.data_store import ShitDataStore
-    from ..core.github_searcher import GitHubSearcher
 
 # 重试配置
 MAX_RETRY_ATTEMPTS = 3
@@ -22,15 +24,18 @@ RETRY_DELAY_BASE = 5  # 基础重试延迟（秒）
 
 class SearchScheduler:
     """
-    GitHub搜索定时调度器
+    GitHub搜索定时调度器 - 双LLM流水线
     
-    定时搜索GitHub项目并进行AI分析
+    流程：
+    1. 搜索项目
+    2. 下载到本地
+    3. 分析员评分（>=50保存，<50丢弃）
+    4. 等待搬运调度器调用品鉴师
     """
 
     def __init__(
         self,
         data_store: ShitDataStore,
-        searcher: GitHubSearcher,
         analyzer: AICodeAnalyzer,
         config: dict[str, Any],
     ) -> None:
@@ -39,12 +44,10 @@ class SearchScheduler:
 
         Args:
             data_store: 数据存储
-            searcher: 搜索器
-            analyzer: 分析器
+            analyzer: 分析器（分析员）
             config: 配置
         """
         self.data_store = data_store
-        self.searcher = searcher
         self.analyzer = analyzer
         self.config = config
 
@@ -54,6 +57,14 @@ class SearchScheduler:
         self.search_count = config.get("github_search_count", 10)
         self.language = config.get("github_search_language", "zh")
         self.min_shit_level = config.get("min_shit_level", "小史")
+        self.github_token = config.get("github_token", "")
+        self.min_stars = config.get("github_min_stars", 10)
+
+        # 已分析项目集合（去重）
+        self._analyzed_projects: set[str] = set()
+
+        # 工具初始化
+        self.repo_downloader = RepoDownloader()
 
         # 调度器
         self.scheduler: AsyncIOScheduler | None = None
@@ -103,7 +114,6 @@ class SearchScheduler:
 
     async def _do_search(self) -> None:
         """执行搜索任务（带重试机制和重叠保护）"""
-        # 防止任务重叠执行
         if self._is_running:
             logger.warning("上一次搜索尚未完成，跳过本次执行")
             return
@@ -120,42 +130,119 @@ class SearchScheduler:
         """执行搜索任务（带重试机制）"""
         for attempt in range(MAX_RETRY_ATTEMPTS):
             try:
-                # 1. 搜索项目
-                projects = await self.searcher.search(
-                    count=self.search_count,
-                    language=self.language,
-                )
-
-                if not projects:
-                    logger.info("未找到新项目")
-                    return
-
-                logger.info(f"搜索到 {len(projects)} 个新项目，开始AI分析...")
-
-                # 2. AI分析
-                analyzed = await self.analyzer.batch_analyze(
-                    projects=projects,
-                    min_level=self.min_shit_level,
-                )
-
-                # 3. 保存分析结果
-                for project in analyzed:
-                    full_name = project.get("full_name")
-                    analysis = project.get("analysis", {})
-                    if full_name and analysis:
-                        await self.data_store.update_analysis(full_name, analysis)
-
-                logger.info(f"定时搜索完成，成功分析 {len(analyzed)} 个项目")
-                return  # 成功完成，直接返回
-
+                await self._search_and_analyze()
+                return
             except Exception as e:
                 logger.warning(f"搜索尝试 {attempt + 1}/{MAX_RETRY_ATTEMPTS} 失败: {e}")
                 if attempt < MAX_RETRY_ATTEMPTS - 1:
-                    delay = RETRY_DELAY_BASE * (attempt + 1)  # 指数退避
+                    delay = RETRY_DELAY_BASE * (attempt + 1)
                     logger.info(f"将在 {delay} 秒后重试...")
                     await asyncio.sleep(delay)
                 else:
                     logger.error("搜索任务最终失败，放弃重试")
+
+    async def _search_and_analyze(self) -> None:
+        """
+        搜索并分析项目
+        
+        流程：
+        1. 搜索GitHub项目
+        2. 下载到本地
+        3. 分析员评分
+        4. >=50分保存，<50分丢弃
+        """
+        saved_count = 0
+        dropped_count = 0
+
+        async with GitHubClient(self.github_token) as client:
+            # 1. 搜索候选项目
+            if self.language == "zh":
+                candidates = await client.search_chinese_projects(
+                    count=self.search_count * 2,
+                    min_stars=self.min_stars,
+                    exclude_names=self._analyzed_projects,
+                )
+            else:
+                from ..core.github_searcher import GitHubSearcher
+                searcher = GitHubSearcher(self.data_store, self.github_token, self.min_stars)
+                candidates = await searcher.search_repositories(
+                    language=self.language if self.language != "any" else "",
+                    min_stars=self.min_stars,
+                    per_page=self.search_count * 2,
+                )
+
+            logger.info(f"搜索到 {len(candidates)} 个候选项目")
+
+            # 2. 逐个处理
+            for item in candidates:
+                if saved_count >= self.search_count:
+                    break
+
+                full_name = item.get("full_name", "")
+                if not full_name or full_name in self._analyzed_projects:
+                    continue
+
+                try:
+                    # 获取README
+                    owner, repo = full_name.split("/")
+                    readme = await client.get_readme(owner, repo)
+                    item["readme_content"] = readme
+
+                    # 下载项目
+                    logger.info(f"[搜索] 下载项目: {full_name}")
+                    repo_path = await self.repo_downloader.download(full_name)
+                    if not repo_path:
+                        logger.warning(f"[搜索] 下载失败: {full_name}")
+                        continue
+
+                    # 获取代码文件
+                    dir_structure = self.repo_downloader.get_directory_structure(repo_path)
+                    code_files = self.repo_downloader.get_code_files(repo_path, max_files=10)
+
+                    # 分析员分析
+                    logger.info(f"[搜索] 分析员评估: {full_name}")
+                    local_files = {
+                        "dir_structure": dir_structure,
+                        "code_files": code_files
+                    }
+
+                    analysis = await self.analyzer.analyze_project(item, local_files)
+                    score = analysis.get("score", 0)
+                    short_comment = analysis.get("short_comment", "")
+
+                    logger.info(f"[搜索] 分析员评分: {full_name} -> {score}分")
+                    logger.info(f"[搜索] 评价: {short_comment}")
+
+                    # 判断是否保存
+                    if score < 50:
+                        logger.info(f"[搜索] 评分{score}<50，丢弃项目: {full_name}")
+                        self.repo_downloader.delete(full_name)
+                        dropped_count += 1
+                        self._analyzed_projects.add(full_name)
+                        continue
+
+                    # 保存项目
+                    logger.info(f"[搜索] 评分达标，保存项目: {full_name}")
+                    item["analysis"] = analysis
+                    await self.data_store.add_project(item)
+                    await self.data_store.update_analysis(full_name, analysis)
+
+                    saved_count += 1
+                    self._analyzed_projects.add(full_name)
+                    logger.info(f"[搜索] 已保存项目: {full_name}")
+
+                except Exception as e:
+                    logger.error(f"[搜索] 处理项目失败 {full_name}: {e}")
+                    # 清理下载的文件
+                    try:
+                        self.repo_downloader.delete(full_name)
+                    except:
+                        pass
+                    continue
+
+        # 更新搜索统计
+        await self.data_store.update_search_stats()
+        logger.info(f"搜索完成: 保存 {saved_count} 个，丢弃 {dropped_count} 个")
 
     async def trigger_now(self, count: int | None = None) -> list[dict[str, Any]]:
         """
@@ -165,35 +252,16 @@ class SearchScheduler:
             count: 搜索数量，None则使用配置值
 
         Returns:
-            分析后的项目列表
+            保存的项目列表
         """
         search_count = count if count is not None else self.search_count
-
+        self.search_count = search_count
+        
         logger.info(f"手动触发搜索: {search_count}个项目")
-
-        # 1. 搜索
-        projects = await self.searcher.search(
-            count=search_count,
-            language=self.language,
-        )
-
-        if not projects:
-            return []
-
-        # 2. 分析
-        analyzed = await self.analyzer.batch_analyze(
-            projects=projects,
-            min_level=self.min_shit_level,
-        )
-
-        # 3. 保存结果
-        for project in analyzed:
-            full_name = project.get("full_name")
-            analysis = project.get("analysis", {})
-            if full_name and analysis:
-                await self.data_store.update_analysis(full_name, analysis)
-
-        return analyzed
+        await self._search_and_analyze()
+        
+        # 返回最近保存的项目
+        return self.data_store.list_projects(limit=search_count)
 
     def get_status(self) -> dict[str, Any]:
         """
@@ -211,4 +279,5 @@ class SearchScheduler:
             "running": self.scheduler.running if self.scheduler else False,
             "interval_hours": self.interval_hours,
             "next_run_time": str(job.next_run_time) if job else None,
+            "analyzed_count": len(self._analyzed_projects),
         }

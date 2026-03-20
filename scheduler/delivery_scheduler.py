@@ -24,6 +24,7 @@ class DeliveryScheduler:
     搬史定时调度器
     
     定时将分析好的项目推送到指定群聊/私聊
+    使用双LLM流水线：分析员已评分保存 -> 品鉴师搬运时生成文案
     """
 
     def __init__(
@@ -31,6 +32,7 @@ class DeliveryScheduler:
         context: Context,
         data_store: ShitDataStore,
         config: dict[str, Any],
+        analyzer=None,
     ) -> None:
         """
         初始化搬史调度器
@@ -39,10 +41,12 @@ class DeliveryScheduler:
             context: AstrBot上下文
             data_store: 数据存储
             config: 配置
+            analyzer: AI分析器（用于品鉴师生成文案）
         """
         self.context = context
         self.data_store = data_store
         self.config = config
+        self.analyzer = analyzer
 
         # 配置参数
         self.enabled = config.get("delivery_enabled", False)
@@ -155,7 +159,7 @@ class DeliveryScheduler:
 
     async def _generate_message(self, project: dict[str, Any]) -> str:
         """
-        生成推送消息
+        生成推送消息（调用品鉴师）
 
         Args:
             project: 项目数据
@@ -163,13 +167,17 @@ class DeliveryScheduler:
         Returns:
             消息文本
         """
-        # 优先使用AI分析中的人格润色结果
         analysis = project.get("analysis", {})
-        if "final_output" in analysis:
-            # 使用人格润色后的文案
-            return analysis["final_output"]
         
-        # 如果没有 final_output，回退到模板
+        # 如果有分析器，调用品鉴师生成文案
+        if self.analyzer:
+            try:
+                logger.info(f"[品鉴师] 生成搬运文案: {project.get('full_name')}")
+                return await self.analyzer.criticize_project(project, analysis)
+            except Exception as e:
+                logger.error(f"[品鉴师] 生成文案失败: {e}")
+        
+        # 回退到模板
         return generate_delivery_text(project)
 
     def _build_delivery_prompt(self, project: dict[str, Any]) -> str:
