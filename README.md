@@ -1,7 +1,7 @@
 # 🚽 GitHub 搬史专家 Plus
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![AstrBot](https://img.shields.io/badge/AstrBot-v4.20.1+-blue.svg)](https://github.com/Soulter/AstrBot)
+[![AstrBot](https://img.shields.io/badge/AstrBot-v4.0.0+-blue.svg)](https://github.com/Soulter/AstrBot)
 
 > "如果你觉得你的 coding plan 额度用不完，不妨试着让 AI 给你自动搬史"
 
