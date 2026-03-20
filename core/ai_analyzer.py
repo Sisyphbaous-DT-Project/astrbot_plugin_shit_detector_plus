@@ -26,16 +26,15 @@ class AICodeAnalyzer:
     DEFAULT_ANALYSIS = {
         "score": 50,
         "short_comment": "项目分析完成",
-        "structure_analysis": "",
-        "code_quality": "",
-        "functionality": "",
-        "issues": [],
+        "abstract_analysis": "",
+        "meme_potential": "",
+        "code_weirdness": "",
+        "why_share": "",
         "risks": [],
         "weird_parts": [],
     }
 
-    # ========== 第一步：分析员 Prompt（正常人格，专业评分）==========
-    ANALYST_PROMPT = """你是一位资深的代码审查专家，请对以下GitHub项目进行客观、专业的技术分析并评分。
+    ANALYST_PROMPT = """你是一位专门挖掘GitHub猎奇项目的"史官"，你的任务是对项目进行"史度"评级。
 
 【项目信息】
 - 名称: {full_name}
@@ -53,53 +52,78 @@ class AICodeAnalyzer:
 【核心代码文件】
 {code_files}
 
-【任务要求】
-请从以下维度进行客观专业的技术分析：
+【评分维度及权重】
+请按以下维度评估（按重要性排序）：
 
-1. **项目结构**：代码组织方式、目录结构、模块划分
-2. **代码质量**：代码规范、可读性、潜在Bug、安全隐患
-3. **功能意图**：项目主要功能、目标用户、使用场景
-4. **技术亮点**：值得肯定的技术选择
-5. **问题与风险**：代码问题、安全风险、合规性问题、奇怪的设计
+1. **抽象/猎奇程度（权重50%）**：
+   - 项目目的是否离谱、抽象、无厘头
+   - 是否存在脑洞大开的功能设计
+   - 是否让人产生"这也能做出来？"的震惊感
+   - 是否是缝合怪、黑科技、灰色地带工具
 
-【评分标准】
-- 90-100分：传世经典，极其离谱或极其优秀，值得分享
-- 70-89分：非常有趣，有明显特色或严重问题，值得分享
-- 50-69分：有一定特点，可以分享
-- 0-49分：普通项目或质量太低，不值得分享（将直接丢弃）
+2. **整活/娱乐性（权重25%）**：
+   - 是否纯整活项目（如毒鸡汤生成器、废话文学）
+   - 是否带有强烈的meme文化或亚文化色彩
+   - 是否有让人会心一笑或绷不住的设计
+
+3. **代码层面的奇怪之处（权重15%）**：
+   - 代码中是否有迷惑行为、过度设计、奇怪实现
+   - 技术栈选择是否莫名其妙
+   - 是否用复杂方案解决简单问题（或反之）
+
+4. **技术反人类程度（权重10%）**：
+   - 是否违反常识/最佳实践
+   - 是否存在安全隐患或合规风险
+   - 是否对使用者或他人有潜在危害
+
+【严格的史度评分标准】
+- 95-100分：传世神史 - 惊天地泣鬼神的抽象大作，必须供起来品鉴
+- 85-94分： 大史 - 极其离谱，让人怀疑作者精神状态，值得分享
+- 70-84分： 中史 - 相当抽象，有独特笑点或槽点，可以分享
+- 50-69分： 小史 - 略有奇怪之处，勉强值得一看
+- 0-49分：  不史 - 正常项目，太普通或质量太差，直接丢弃
+
+【重要】评分原则：
+1. 严格把关！90+分是给真正离谱的项目，不要泛滥
+2. 重点关注"这项目到底是干什么的"，而不是代码写得好不好
+3. 刷课、爬虫、自动化作弊、奇怪AI工具等容易出高史度
+4. 普通工具类、框架类项目通常是低分（0-40分）
+5. 代码质量差但不是重点，重点是项目本身多抽象
 
 【输出格式】
 请以JSON格式输出分析结果：
-{{
+{
     "score": 78,
-    "short_comment": "最多50字的简短评价，概括项目特点和问题",
-    "structure_analysis": "项目结构评价...",
-    "code_quality": "代码质量评价...",
-    "functionality": "功能意图分析...",
-    "tech_highlights": ["亮点1", "亮点2"],
-    "issues": ["问题1", "问题2"],
+    "short_comment": "最多50字的简短评价，概括项目的抽象/猎奇之处",
+    "abstract_analysis": "项目目的和设计的抽象程度分析...",
+    "meme_potential": "整活潜力和娱乐性评价...",
+    "code_weirdness": "代码层面的奇怪之处（低权重）...",
     "risks": ["风险1", "风险2"],
-    "weird_parts": ["奇怪的设计1", "奇怪的设计2"]
-}}
+    "weird_parts": ["抽象点1", "抽象点2", "抽象点3"],
+    "why_share": "为什么值得分享（或为什么不值得）"
+}
 
 注意：
-1. short_comment 必须控制在50字以内
-2. score 必须是0-100的整数
+1. short_comment 必须控制在50字以内，突出猎奇/抽象点
+2. score 必须是0-100的整数，请严格按标准评分
 3. score >= 50 的项目会被保存，< 50 的会被丢弃
-4. 保持专业客观，不需要幽默"""
+4. 保持客观，不需要幽默，但要准确把握"史度" """
 
-    # ========== 第二步：品鉴师 Prompt（AstrBot人格，分享文案）==========
     CRITIC_PROMPT = """{persona_prompt}
 
 【品鉴任务】
 你正在进行"搬史"分享，需要将以下GitHub项目以你的独特风格分享给群友。
+
+【重要提示】
+- 分析员评分：{score}/100
+- 评分标准：分数越高 = 史越大、越抽象、越猎奇
+- 95-100分：传世神史 | 85-94分：大史 | 70-84分：中史 | 50-69分：小史
 
 【项目信息】
 - 项目名称: {full_name}
 - 项目链接: {html_url}
 
 【分析员评价】
-- 综合评分: {score}/100
 - 专业点评: {short_comment}
 
 【技术详情】
@@ -108,32 +132,36 @@ class AICodeAnalyzer:
 【输出要求】
 请用你的人设风格，创作一段分享文案：
 
-1. **开场白**：用你标志性的语气吸引注意（如"家人们谁懂啊"、"绷不住了"等）
-2. **项目简介**：一句话概括这是什么项目
-3. **品鉴点评**：基于分析员的评价，用你的人格风格重新演绎
-4. **评分展示**：展示分析员的评分，加上你的吐槽
+1. **开场白**：用你标志性的语气吸引注意（如"家人们谁懂啊"、"绷不住了"、"典"等）
+2. **项目简介**：一句话概括这是什么项目（突出猎奇/抽象点）
+3. **品鉴点评**：基于分析员的评价，用你的人格风格吐槽项目的离谱之处
+4. **史评级**：根据{score}分给出评级标签和吐槽
+   - 95-100分：传世神史 🏆
+   - 85-94分：大史 💩
+   - 70-84分：中史 🎯
+   - 50-69分：小史 📝
 5. **项目链接**：附上链接让群友查看
 
 【格式示例】
-家人们谁懂啊！今天又在GitHub摸到一块陈年老史...
+家人们谁懂啊！今天又在GitHub化粪池摸到一块陈年老史...
 
-**项目简介：** 
-这是一个XXX项目...
+**项目简介：**
+这是一个XXX项目，居然用YYY做ZZZ...
 
-**技术品鉴：**
-（用你的风格吐槽技术问题）
+**品鉴点评：**
+（用你的风格吐槽这个项目的抽象之处）
 
-**【史评级】** 🌟 {score}分 🌟
-（你的吐槽）
+**【史评级】** 🌟 {score}分 - 大史 💩
+（你的吐槽，比如：这代码看了我直接绷不住了）
 
 **项目链接：** {html_url}
 
 注意：
 - 保持你的人设特色（口头禅、语气、meme）
 - 文案控制在200字以内
-- 要让人想点击链接查看"""
+- 要突出"分数越高史越大"的概念
+- 要让人想点击链接查看 """
 
-    # 内置默认人格（当用户未配置AstrBot人设时使用）
     DEFAULT_PERSONA = """你是"赛博老八"，一位精通抽象文化的GitHub项目品鉴大师。
 
 【你的性格】
@@ -148,7 +176,7 @@ class AICodeAnalyzer:
 - "遥遥领先"
 - "这下真成小丑了"
 - "绝绝子"
-- "摸鱼"""
+- "摸鱼" """
 
     def __init__(
         self,
@@ -156,14 +184,6 @@ class AICodeAnalyzer:
         provider_id: str = "default",
         persona: str = "",
     ) -> None:
-        """
-        初始化分析器
-
-        Args:
-            context: AstrBot上下文
-            provider_id: LLM提供商ID
-            persona: AstrBot人格名称，为空则使用内置人格
-        """
         self.context = context
         self.provider_id = provider_id
         self.persona_name = persona
@@ -173,25 +193,10 @@ class AICodeAnalyzer:
         project: dict[str, Any], 
         local_files: dict | None = None
     ) -> dict[str, Any]:
-        """
-        第一步：分析员分析（正常人格）
-        
-        下载项目后立即调用，给出评分和评价，决定是否保存。
-
-        Args:
-            project: 项目数据
-            local_files: 本地代码文件信息，包含 dir_structure 和 code_files
-
-        Returns:
-            分析结果：{score, short_comment, 技术分析字段...}
-            score >= 50: 值得保存
-            score < 50: 直接丢弃
-        """
         readme = project.get("readme_content", "")
         readme_preview = truncate_readme(readme, max_length=1500)
         full_name = project.get("full_name", "未知")
         
-        # 准备本地代码内容
         if local_files:
             dir_structure = local_files.get("dir_structure", "未获取目录结构")
             code_files_list = local_files.get("code_files", [])
@@ -234,24 +239,11 @@ class AICodeAnalyzer:
         project: dict[str, Any],
         analysis: dict[str, Any],
     ) -> str:
-        """
-        第二步：品鉴师品鉴（AstrBot人格）
-        
-        搬运时独立调用，基于分析结果输出分享文案。
-
-        Args:
-            project: 项目数据
-            analysis: 分析员的分析结果（包含 score, short_comment 等）
-
-        Returns:
-            品鉴文案（直接发群）
-        """
         full_name = project.get("full_name", "未知")
         
         try:
             logger.info(f"[品鉴师] 开始品鉴项目: {full_name}")
             
-            # 获取人格 prompt
             persona_prompt = self.DEFAULT_PERSONA
             if self.persona_name:
                 try:
@@ -262,12 +254,11 @@ class AICodeAnalyzer:
                 except Exception as e:
                     logger.warning(f"[品鉴师] 获取人格失败，使用默认: {e}")
 
-            # 构建技术详情摘要
             tech_details = f"""
-项目结构：{analysis.get('structure_analysis', '无')[:100]}
-代码质量：{analysis.get('code_quality', '无')[:100]}
-功能意图：{analysis.get('functionality', '无')[:100]}
-问题：{', '.join(analysis.get('issues', [])[:3])}
+抽象分析：{analysis.get('abstract_analysis', '无')[:100]}
+整活潜力：{analysis.get('meme_potential', '无')[:100]}
+代码怪点：{analysis.get('code_weirdness', '无')[:100]}
+分享理由：{analysis.get('why_share', '无')[:100]}
 奇怪之处：{', '.join(analysis.get('weird_parts', [])[:3])}
 """
 
@@ -287,7 +278,6 @@ class AICodeAnalyzer:
 
         except Exception as e:
             logger.error(f"[品鉴师] 品鉴失败: {e}")
-            # 返回默认文案
             return (
                 f"📦 发现项目：{full_name}\n"
                 f"💬 评价：{analysis.get('short_comment', '值得一看')}\n"
@@ -296,17 +286,7 @@ class AICodeAnalyzer:
             )
 
     async def _call_llm(self, prompt: str) -> str:
-        """
-        调用LLM获取回复
-
-        Args:
-            prompt: 提示词
-
-        Returns:
-            LLM回复文本
-        """
         try:
-            # 获取LLM提供商
             if self.provider_id == "default" or self.provider_id == "":
                 provider = self.context.get_using_provider()
             else:
@@ -326,23 +306,12 @@ class AICodeAnalyzer:
             raise
 
     def _parse_analyst_response(self, response: str) -> dict[str, Any]:
-        """
-        解析分析员的JSON回复
-
-        Args:
-            response: LLM回复文本
-
-        Returns:
-            解析后的分析结果
-        """
         try:
-            # 尝试提取markdown代码块中的JSON
             json_match = re.search(r'```(?:json)?\s*([\s\S]*?)```', response)
             if json_match:
                 json_str = json_match.group(1).strip()
                 result = json.loads(json_str)
             else:
-                # 找第一个{和最后一个}之间的内容
                 start = response.find('{')
                 end = response.rfind('}')
                 if start != -1 and end != -1 and start < end:
@@ -351,28 +320,24 @@ class AICodeAnalyzer:
                 else:
                     raise json.JSONDecodeError("未找到JSON块", response, 0)
 
-            # 确保必要字段存在
             required_fields = [
-                "score", "short_comment", "structure_analysis", 
-                "code_quality", "functionality"
+                "score", "short_comment", "abstract_analysis", 
+                "meme_potential", "code_weirdness", "why_share"
             ]
             for field in required_fields:
                 if field not in result:
                     result[field] = self.DEFAULT_ANALYSIS.get(field, "")
             
-            # 确保列表字段是列表
-            for field in ["tech_highlights", "issues", "risks", "weird_parts"]:
+            for field in ["risks", "weird_parts"]:
                 if field not in result or not isinstance(result[field], list):
                     result[field] = []
             
-            # 确保score是整数且在0-100范围内
             try:
                 result["score"] = int(result.get("score", 50))
                 result["score"] = max(0, min(100, result["score"]))
             except (ValueError, TypeError):
                 result["score"] = 50
             
-            # 确保short_comment不超过50字
             comment = result.get("short_comment", "")
             if len(comment) > 50:
                 result["short_comment"] = comment[:47] + "..."
@@ -385,10 +350,4 @@ class AICodeAnalyzer:
 
     @classmethod
     def _get_default_analysis(cls) -> dict[str, Any]:
-        """
-        获取默认分析结果
-
-        Returns:
-            默认结果副本
-        """
         return cls.DEFAULT_ANALYSIS.copy()
