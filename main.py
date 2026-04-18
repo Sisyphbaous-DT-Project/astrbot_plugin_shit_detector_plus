@@ -204,25 +204,38 @@ class ShitDetectorPlugin(Star):
         except Exception as e:
             logger.error(f"启动调度器失败: {e}")
 
-    def _reload_runtime_dependencies(self) -> None:
+    async def _reload_runtime_dependencies(self) -> None:
         """
         重新加载运行时配置和依赖对象
 
         用于在 WebUI 修改配置后，不重启插件即可生效新配置
+        包括：网络配置、分析器、搜索器、调度器配置和 APScheduler job 重排程
         """
+        # 保存旧配置用于比较变化
+        old_search_enabled = self.search_enabled
+        old_search_interval = self.search_interval
+        old_delivery_enabled = self.delivery_enabled
+        old_delivery_interval = self.delivery_interval
+
         # 1. 重新读取基础配置
         self._load_config()
 
         # 2. 重新构建网络配置对象
         self.network_config = GitHubNetworkConfig.from_config(self.config)
-        logger.info("已刷新运行时配置与网络依赖")
 
         # 3. 重新构建依赖 network_config 的对象
         self.repo_downloader = RepoDownloader(
             network_config=self.network_config,
         )
 
-        # 4. 重新初始化搜索器
+        # 4. 重建分析器（LLM provider / persona 变化需要重建）
+        self.analyzer = AICodeAnalyzer(
+            context=self.context,
+            provider_id=self.llm_provider,
+            persona=self.analysis_persona,
+        )
+
+        # 5. 重新初始化搜索器
         from .core.github_searcher import GitHubSearcher
         self.searcher = GitHubSearcher(
             data_store=self.data_store,
@@ -231,18 +244,60 @@ class ShitDetectorPlugin(Star):
             network_config=self.network_config,
         )
 
-        # 5. 同步刷新调度器内部配置
-        self.search_scheduler.github_token = self.github_token
-        self.search_scheduler.min_stars = self.github_min_stars
-        self.search_scheduler.network_config = self.network_config
-        self.search_scheduler.repo_downloader = RepoDownloader(
+        # 6. 完整刷新 SearchScheduler 运行时配置
+        self.search_scheduler.update_runtime_config(
+            enabled=self.search_enabled,
+            interval_hours=self.search_interval,
+            search_count=self.search_count,
+            language=self.search_language,
+            min_shit_level=self.min_shit_level,
+            github_token=self.github_token,
+            min_stars=self.github_min_stars,
             network_config=self.network_config,
+            repo_downloader=RepoDownloader(network_config=self.network_config),
+            analyzer=self.analyzer,
         )
 
-        # 6. 刷新搬史调度器配置
-        self.delivery_scheduler.interval_minutes = self.delivery_interval
-        self.delivery_scheduler.delivery_count = self.delivery_count
-        self.delivery_scheduler.targets = self.delivery_targets
+        # 7. 完整刷新 DeliveryScheduler 运行时配置
+        self.delivery_scheduler.update_runtime_config(
+            enabled=self.delivery_enabled,
+            interval_minutes=self.delivery_interval,
+            delivery_count=self.delivery_count,
+            targets=self.delivery_targets,
+            use_default_persona=True,
+            min_shit_level=self.min_shit_level,
+            analyzer=self.analyzer,
+        )
+
+        # 8. 处理 SearchScheduler 的 interval/enabled 变化时的重排程
+        search_config_changed = (
+            old_search_enabled != self.search_enabled or
+            old_search_interval != self.search_interval
+        )
+        if search_config_changed:
+            await self.search_scheduler.stop()
+            if self.search_enabled:
+                await self.search_scheduler.start()
+            logger.info(f"搜索调度器已重排程: enabled={self.search_enabled}, interval={self.search_interval}h")
+
+        # 9. 处理 DeliveryScheduler 的 interval/enabled 变化时的重排程
+        delivery_config_changed = (
+            old_delivery_enabled != self.delivery_enabled or
+            old_delivery_interval != self.delivery_interval
+        )
+        if delivery_config_changed:
+            await self.delivery_scheduler.stop()
+            if self.delivery_enabled:
+                await self.delivery_scheduler.start()
+            logger.info(f"搬史调度器已重排程: enabled={self.delivery_enabled}, interval={self.delivery_interval}m")
+
+        # 10. 记录刷新完成的日志（安全版本，不打印敏感信息）
+        logger.info(
+            f"已刷新运行时配置: provider={self.llm_provider}, "
+            f"search_interval={self.search_interval}h, "
+            f"delivery_interval={self.delivery_interval}m, "
+            f"network={self.network_config}"
+        )
 
     # ========== 搬史指令 ==========
 
@@ -287,7 +342,7 @@ class ShitDetectorPlugin(Star):
 
         elif action in ("现在", "立即", "now"):
             # 重新加载运行时配置和依赖（WebUI修改后需要重新加载）
-            self._reload_runtime_dependencies()
+            await self._reload_runtime_dependencies()
 
             if not self.delivery_targets:
                 yield event.plain_result(

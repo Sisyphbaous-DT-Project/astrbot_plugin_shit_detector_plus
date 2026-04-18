@@ -279,7 +279,36 @@ class SearchScheduler:
         finally:
             self.search_count = original_count  # 恢复原配置值
 
-    def get_status(self) -> dict[str, Any]:
+    def update_runtime_config(
+        self,
+        *,
+        enabled: bool,
+        interval_hours: int,
+        search_count: int,
+        language: str,
+        min_shit_level: str,
+        github_token: str,
+        min_stars: int,
+        network_config: Any,
+        repo_downloader: Any,
+        analyzer: Any,
+    ) -> None:
+        """
+        更新运行时配置
+
+        用于配置热刷新时同步更新所有字段
+        """
+        self.enabled = enabled
+        self.interval_hours = interval_hours
+        self.search_count = search_count
+        self.language = language
+        self.min_shit_level = min_shit_level
+        self.github_token = github_token
+        self.min_stars = min_stars
+        self.network_config = network_config
+        self.repo_downloader = repo_downloader
+        self.analyzer = analyzer
+        logger.debug("SearchScheduler 运行时配置已更新")
         """
         获取调度器状态
 
