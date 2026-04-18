@@ -309,6 +309,8 @@ class SearchScheduler:
         self.repo_downloader = repo_downloader
         self.analyzer = analyzer
         logger.debug("SearchScheduler 运行时配置已更新")
+
+    def get_status(self) -> dict[str, Any]:
         """
         获取调度器状态
 

@@ -461,6 +461,8 @@ AI点评: {summary}
         self.min_shit_level = min_shit_level
         self.analyzer = analyzer
         logger.debug("DeliveryScheduler 运行时配置已更新")
+
+    def add_target(self, target_id: str, target_type: str = "group", name: str | None = None) -> bool:
         """
         添加推送目标
 
