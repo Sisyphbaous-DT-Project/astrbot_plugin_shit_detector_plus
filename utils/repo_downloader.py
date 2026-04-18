@@ -130,9 +130,9 @@ class RepoDownloader:
         else:
             logger.error(f"❌ 克隆失败，返回码非0: {full_name}")
 
-        # 如果配置了代理但仍然失败，给出提示
+        # 如果配置了代理但仍然失败，给出提示（不打印敏感信息）
         if self.network_config and self.network_config.proxy_url and "proxy" not in stderr_lower:
-            logger.debug(f"   当前使用的是代理: {self.network_config.proxy_url}")
+            logger.debug("   当前已配置代理，请检查代理设置是否正确")
 
     async def download(self, full_name: str, branch: str = "main") -> Path | None:
         """
@@ -159,8 +159,7 @@ class RepoDownloader:
             logger.info(f"  本地路径: {repo_path}")
             logger.info(f"  超时时间: {timeout_seconds}秒")
             if self.network_config and self.network_config.proxy_url:
-                proxy_display = self.network_config.proxy_url.replace("//", "//***:***@") if "@" in self.network_config.proxy_url else self.network_config.proxy_url
-                logger.info(f"  代理设置: 已启用 ({proxy_display})")
+                logger.info(f"  代理设置: 已启用 ({self.network_config.get_safe_proxy_display()})")
 
             # 构建clone命令
             cmd = self._get_git_clone_command(repo_url, repo_path, branch)

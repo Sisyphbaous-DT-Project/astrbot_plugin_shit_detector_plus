@@ -204,6 +204,46 @@ class ShitDetectorPlugin(Star):
         except Exception as e:
             logger.error(f"启动调度器失败: {e}")
 
+    def _reload_runtime_dependencies(self) -> None:
+        """
+        重新加载运行时配置和依赖对象
+
+        用于在 WebUI 修改配置后，不重启插件即可生效新配置
+        """
+        # 1. 重新读取基础配置
+        self._load_config()
+
+        # 2. 重新构建网络配置对象
+        self.network_config = GitHubNetworkConfig.from_config(self.config)
+        logger.info("已刷新运行时配置与网络依赖")
+
+        # 3. 重新构建依赖 network_config 的对象
+        self.repo_downloader = RepoDownloader(
+            network_config=self.network_config,
+        )
+
+        # 4. 重新初始化搜索器
+        from .core.github_searcher import GitHubSearcher
+        self.searcher = GitHubSearcher(
+            data_store=self.data_store,
+            token=self.github_token,
+            min_stars=self.github_min_stars,
+            network_config=self.network_config,
+        )
+
+        # 5. 同步刷新调度器内部配置
+        self.search_scheduler.github_token = self.github_token
+        self.search_scheduler.min_stars = self.github_min_stars
+        self.search_scheduler.network_config = self.network_config
+        self.search_scheduler.repo_downloader = RepoDownloader(
+            network_config=self.network_config,
+        )
+
+        # 6. 刷新搬史调度器配置
+        self.delivery_scheduler.interval_minutes = self.delivery_interval
+        self.delivery_scheduler.delivery_count = self.delivery_count
+        self.delivery_scheduler.targets = self.delivery_targets
+
     # ========== 搬史指令 ==========
 
     @filter.command("搬史")
@@ -246,9 +286,9 @@ class ShitDetectorPlugin(Star):
             yield event.plain_result(msg)
 
         elif action in ("现在", "立即", "now"):
-            # 重新加载配置以获取最新值（WebUI修改后需要重新加载）
-            self._load_config()
-            
+            # 重新加载运行时配置和依赖（WebUI修改后需要重新加载）
+            self._reload_runtime_dependencies()
+
             if not self.delivery_targets:
                 yield event.plain_result(
                     "❌ 未配置搬史目标\n"
