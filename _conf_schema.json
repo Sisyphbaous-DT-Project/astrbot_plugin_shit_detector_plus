@@ -104,5 +104,33 @@
     "type": "string",
     "default": "",
     "hint": "提高API速率限制，建议配置"
+  },
+  "github_proxy_url": {
+    "description": "GitHub访问代理地址",
+    "type": "string",
+    "default": "",
+    "hint": "显式设置GitHub API与clone使用的代理地址，例如: http://127.0.0.1:7890。在直连网络环境中可保持默认。"
+  },
+  "github_use_env_proxy": {
+    "description": "使用系统环境代理",
+    "type": "bool",
+    "default": false,
+    "hint": "为true时，允许读取系统环境变量代理（http_proxy/https_proxy）。若同时设置显式代理，则以显式代理优先。"
+  },
+  "github_clone_timeout_seconds": {
+    "description": "git clone超时时间（秒）",
+    "type": "int",
+    "default": 120,
+    "minimum": 30,
+    "maximum": 600,
+    "hint": "git clone命令的超时时间（30-600秒），默认为120秒"
+  },
+  "github_request_timeout_seconds": {
+    "description": "GitHub HTTP请求超时时间（秒）",
+    "type": "int",
+    "default": 30,
+    "minimum": 10,
+    "maximum": 300,
+    "hint": "GitHub API和README请求的超时时间（10-300秒），默认为30秒"
   }
 }

@@ -12,7 +12,9 @@ from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star
 
 from .core.ai_analyzer import AICodeAnalyzer
+from .core.constants import ShitLevel
 from .core.data_store import ShitDataStore
+from .core.network_config import GitHubNetworkConfig
 from .scheduler.cleanup_scheduler import CleanupScheduler
 from .scheduler.delivery_scheduler import DeliveryScheduler
 from .scheduler.search_scheduler import SearchScheduler
@@ -44,19 +46,25 @@ class ShitDetectorPlugin(Star):
         # 读取配置
         self._load_config()
 
+        # 初始化网络配置
+        self.network_config = GitHubNetworkConfig.from_config(self.config)
+        logger.info(f"GitHub网络配置: {self.network_config}")
+
         # 初始化数据存储
         data_path = self.config.get("data_file_path", "")
         self.data_store = ShitDataStore(
             data_dir=data_path if data_path else None,
             context=context
         )
-        
+
         # 初始化项目下载器
-        self.repo_downloader = RepoDownloader()
-        
+        self.repo_downloader = RepoDownloader(
+            network_config=self.network_config,
+        )
+
         # 已分析项目集合（用于去重）
         self._analyzed_projects: set[str] = set()
-        
+
         # 从数据库加载已分析的项目（防止重启后重复分析）
         self._load_analyzed_projects()
 
@@ -73,6 +81,7 @@ class ShitDetectorPlugin(Star):
             data_store=self.data_store,
             token=self.github_token,
             min_stars=self.github_min_stars,
+            network_config=self.network_config,
         )
 
         # 初始化调度器
@@ -164,6 +173,7 @@ class ShitDetectorPlugin(Star):
             "delivery_count": self.delivery_count,
             "delivery_targets": self.delivery_targets,
             "delivery_use_default_persona": True,
+            "network_config": self.network_config,
         }
 
     def _start_schedulers(self) -> None:
@@ -261,9 +271,11 @@ class ShitDetectorPlugin(Star):
                     
                     # 搜索一个新项目
                     project = None
-                    async with GitHubClient(self.github_token) as client:
+                    async with GitHubClient(
+                        self.github_token, network_config=self.network_config
+                    ) as client:
                         candidates = await client.search_chinese_projects(
-                            count=5, 
+                            count=5,
                             min_stars=self.github_min_stars,
                             exclude_names=self._analyzed_projects
                         )
@@ -436,13 +448,15 @@ class ShitDetectorPlugin(Star):
             logger.info(f"[搬史测试] 开始搜索项目，当前已分析: {len(self._analyzed_projects)} 个")
             
             project = None
-            async with GitHubClient(self.github_token) as client:
+            async with GitHubClient(
+                self.github_token, network_config=self.network_config
+            ) as client:
                 candidates = await client.search_chinese_projects(
-                    count=5, 
+                    count=5,
                     min_stars=self.github_min_stars,
                     exclude_names=self._analyzed_projects
                 )
-                
+
                 for item in candidates:
                     full_name = item.get("full_name", "")
                     if full_name not in self._analyzed_projects:
@@ -838,17 +852,22 @@ class ShitDetectorPlugin(Star):
                 await self.data_store.update_analysis(full_name, analysis)
 
             # 显示结果
+            score = analysis.get('score', 0)
+            shit_level = ShitLevel.get_level_by_score(score)
+            weird_parts = analysis.get('weird_parts', [])
+            weird_parts_str = "、".join(weird_parts[:3]) if weird_parts else "暂无"
+
             msg = (
                 f"📊 分析结果\n"
                 f"━━━━━━━━━━━━\n"
                 f"项目: {full_name}\n"
-                f"评级: 「{analysis.get('shit_level')}」\n"
-                f"总分: {analysis.get('shit_score')}分\n"
-                f"代码质量: {analysis.get('code_quality_score')}分\n"
-                f"猎奇尺度: {analysis.get('weirdness_score')}分\n"
-                f"抽象程度: {analysis.get('abstract_score')}分\n"
-                f"\n💬 点评:\n{analysis.get('summary')}\n"
-                f"\n{analysis.get('detailed_comment')}"
+                f"评级: 「{shit_level}」\n"
+                f"总分: {score}分\n"
+                f"\n💬 短评:\n{analysis.get('short_comment', '暂无')}\n"
+                f"\n🎭 抽象分析:\n{analysis.get('abstract_analysis', '暂无')}\n"
+                f"\n🤣 整活潜力:\n{analysis.get('meme_potential', '暂无')}\n"
+                f"\n💻 代码怪点:\n{analysis.get('code_weirdness', '暂无')}\n"
+                f"\n🔍 抽象之处: {weird_parts_str}"
             )
             yield event.plain_result(msg)
 

@@ -10,6 +10,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 from astrbot.api import logger
 
+from ..core.network_config import GitHubNetworkConfig
 from ..utils.github_client import GitHubClient
 from ..utils.repo_downloader import RepoDownloader
 
@@ -60,11 +61,20 @@ class SearchScheduler:
         self.github_token = config.get("github_token", "")
         self.min_stars = config.get("github_min_stars", 10)
 
+        # 网络配置
+        network_config = config.get("network_config")
+        if isinstance(network_config, GitHubNetworkConfig):
+            self.network_config = network_config
+        else:
+            self.network_config = None
+
         # 已分析项目集合（去重）
         self._analyzed_projects: set[str] = set()
 
         # 工具初始化
-        self.repo_downloader = RepoDownloader()
+        self.repo_downloader = RepoDownloader(
+            network_config=self.network_config,
+        )
 
         # 调度器
         self.scheduler: AsyncIOScheduler | None = None
@@ -154,7 +164,9 @@ class SearchScheduler:
         saved_count = 0
         dropped_count = 0
 
-        async with GitHubClient(self.github_token) as client:
+        async with GitHubClient(
+            self.github_token, network_config=self.network_config
+        ) as client:
             # 1. 搜索候选项目
             if self.language == "zh":
                 candidates = await client.search_chinese_projects(

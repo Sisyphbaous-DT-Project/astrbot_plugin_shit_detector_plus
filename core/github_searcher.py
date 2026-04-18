@@ -11,6 +11,7 @@ from ..utils.github_client import GitHubClient
 
 if TYPE_CHECKING:
     from .data_store import ShitDataStore
+    from ..core.network_config import GitHubNetworkConfig
 
 
 class GitHubSearcher:
@@ -25,6 +26,7 @@ class GitHubSearcher:
         data_store: ShitDataStore,
         token: str | None = None,
         min_stars: int = 10,
+        network_config: GitHubNetworkConfig | None = None,
     ) -> None:
         """
         初始化搜索器
@@ -33,10 +35,12 @@ class GitHubSearcher:
             data_store: 数据存储
             token: GitHub Token
             min_stars: 最小Star数
+            network_config: 网络配置对象（可选，包含代理和超时设置）
         """
         self.data_store = data_store
         self.token = token
         self.min_stars = min_stars
+        self.network_config = network_config
 
     async def search(
         self,
@@ -55,7 +59,9 @@ class GitHubSearcher:
         """
         added_projects = []
 
-        async with GitHubClient(self.token) as client:
+        async with GitHubClient(
+            self.token, network_config=self.network_config
+        ) as client:
             # 根据语言策略选择搜索方式
             if language == "zh":
                 candidates = await client.search_chinese_projects(
@@ -157,7 +163,9 @@ class GitHubSearcher:
         Returns:
             包含readme_content的项目数据，失败返回None
         """
-        async with GitHubClient(self.token) as client:
+        async with GitHubClient(
+            self.token, network_config=self.network_config
+        ) as client:
             project_data = await client.get_repository(owner, repo)
             if not project_data:
                 return None
