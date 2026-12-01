@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import base64
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import aiohttp
 from astrbot.api import logger
+
+if TYPE_CHECKING:
+    from ..core.network_config import GitHubNetworkConfig
 
 
 class GitHubClient:
@@ -18,14 +21,20 @@ class GitHubClient:
     RAW_URL = "https://raw.githubusercontent.com"
     TRENDING_URL = "https://github.com/trending"
 
-    def __init__(self, token: str | None = None) -> None:
+    def __init__(
+        self,
+        token: str | None = None,
+        network_config: GitHubNetworkConfig | None = None,
+    ) -> None:
         """
         初始化GitHub客户端
 
         Args:
             token: GitHub Personal Access Token（可选）
+            network_config: 网络配置对象（可选，包含代理和超时设置）
         """
         self.token = token
+        self.network_config = network_config
         self.session: aiohttp.ClientSession | None = None
         self.headers = {
             "Accept": "application/vnd.github.v3+json",
@@ -36,7 +45,19 @@ class GitHubClient:
 
     async def __aenter__(self) -> GitHubClient:
         """异步上下文管理器入口"""
-        self.session = aiohttp.ClientSession(headers=self.headers)
+        # 获取超时设置
+        timeout_seconds = 30
+        trust_env = False
+        if self.network_config:
+            timeout_seconds = self.network_config.request_timeout_seconds
+            trust_env = self.network_config.use_env_proxy
+
+        timeout = aiohttp.ClientTimeout(total=timeout_seconds)
+        self.session = aiohttp.ClientSession(
+            headers=self.headers,
+            timeout=timeout,
+            trust_env=trust_env,
+        )
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
@@ -44,6 +65,46 @@ class GitHubClient:
         if self.session:
             await self.session.close()
             self.session = None
+
+    def _log_error(self, context: str, error: Exception, url: str = "") -> None:
+        """
+        统一记录错误日志，根据异常类型给出友好提示
+
+        Args:
+            context: 错误上下文描述
+            error: 异常对象
+            url: 请求的URL（可选）
+        """
+        url_info = f" [{url}]" if url else ""
+
+        if isinstance(error, aiohttp.ClientConnectorError):
+            logger.error(f"GitHub {context}连接失败: 无法连接到服务器{url_info}")
+            if self.network_config and (self.network_config.proxy_url or self.network_config.use_env_proxy):
+                logger.error(f"  提示: 当前已启用代理，请检查代理配置是否正确")
+            else:
+                logger.error(f"  提示: 可能需要配置代理才能访问GitHub，请在插件设置中配置github_proxy_url")
+        elif isinstance(error, aiohttp.ServerTimeoutError):
+            logger.error(f"GitHub {context}请求超时{url_info}")
+            if self.network_config:
+                logger.error(f"  提示: 当前超时时间为{self.network_config.request_timeout_seconds}秒，可在配置中调整")
+        elif isinstance(error, aiohttp.ClientError) and "proxy" in str(error).lower():
+            logger.error(f"GitHub {context}代理错误: {error}{url_info}")
+            logger.error(f"  提示: 请检查配置的代理地址是否正确")
+        elif isinstance(error, aiohttp.ClientError):
+            logger.error(f"GitHub {context}请求异常: {error}{url_info}")
+        else:
+            logger.error(f"GitHub {context}未知异常: {error}{url_info}")
+
+    def _get_proxy(self) -> str | None:
+        """
+        获取代理URL
+
+        Returns:
+            代理URL或None
+        """
+        if self.network_config:
+            return self.network_config.get_proxy_for_http()
+        return None
 
     async def _request(
         self, endpoint: str, params: dict[str, Any] | None = None
@@ -67,8 +128,10 @@ class GitHubClient:
             )
 
         url = f"{self.BASE_URL}{endpoint}"
+        proxy = self._get_proxy()
+
         try:
-            async with self.session.get(url, params=params, timeout=30) as response:
+            async with self.session.get(url, params=params, proxy=proxy) as response:
                 if response.status == 200:
                     return await response.json()
                 elif response.status == 401:
@@ -87,16 +150,28 @@ class GitHubClient:
                         logger.warning(f"GitHub API 403禁止访问: 可能是权限不足或IP被限制")
                     return None
                 elif response.status == 404:
-                    logger.warning(f"GitHub API 404未找到: 请求的资源不存在")
+                    logger.warning(f"GitHub API 404未找到: 请求的资源不存在 [{url}]")
+                    return None
+                elif response.status == 500:
+                    logger.warning(f"GitHub API 500服务器错误: 请稍后重试 [{url}]")
+                    return None
+                elif response.status == 502:
+                    logger.warning(f"GitHub API 502网关错误: GitHub服务可能暂时不可用 [{url}]")
                     return None
                 else:
-                    logger.warning(f"GitHub API请求失败: HTTP {response.status}")
+                    logger.warning(f"GitHub API请求失败: HTTP {response.status} [{url}]")
                     return None
+        except aiohttp.ClientConnectorError as e:
+            self._log_error("API", e, url)
+            return None
+        except aiohttp.ServerTimeoutError as e:
+            self._log_error("API", e, url)
+            return None
         except aiohttp.ClientError as e:
-            logger.error(f"GitHub API请求异常: {e}")
+            self._log_error("API", e, url)
             return None
         except Exception as e:
-            logger.error(f"GitHub API未知异常: {e}")
+            logger.error(f"GitHub API未知异常: {e} [{url}]")
             return None
 
     async def search_repositories(
@@ -201,32 +276,34 @@ class GitHubClient:
         except Exception as e:
             logger.debug(f"获取仓库默认分支失败，使用默认'main': {e}")
 
-        filenames = ["README.md", "readme.md", "README.MD", "Readme.md"]
-        for filename in filenames:
-            url = f"{self.RAW_URL}/{owner}/{repo}/{default_branch}/{filename}"
-            try:
-                async with self.session.get(url, timeout=10) as response:
-                    if response.status == 200:
-                        return await response.text()
-            except Exception:
-                pass
+        # 获取超时设置
+        timeout_seconds = 10
+        if self.network_config:
+            timeout_seconds = min(self.network_config.request_timeout_seconds, 30)
 
-            if default_branch != "main":
-                url = f"{self.RAW_URL}/{owner}/{repo}/main/{filename}"
+        proxy = self._get_proxy()
+        filenames = ["README.md", "readme.md", "README.MD", "Readme.md"]
+        branches = [default_branch, "main", "master"]
+
+        for branch in branches:
+            for filename in filenames:
+                url = f"{self.RAW_URL}/{owner}/{repo}/{branch}/{filename}"
                 try:
-                    async with self.session.get(url, timeout=10) as response:
+                    async with self.session.get(
+                        url,
+                        timeout=aiohttp.ClientTimeout(total=timeout_seconds),
+                        proxy=proxy,
+                    ) as response:
                         if response.status == 200:
                             return await response.text()
+                except aiohttp.ClientConnectorError as e:
+                    self._log_error("README", e, url)
+                    return ""  # 连接失败就不用继续尝试了
+                except aiohttp.ServerTimeoutError as e:
+                    self._log_error("README", e, url)
+                    return ""  # 超时也不用继续了
                 except Exception:
-                    pass
-
-            url = f"{self.RAW_URL}/{owner}/{repo}/master/{filename}"
-            try:
-                async with self.session.get(url, timeout=10) as response:
-                    if response.status == 200:
-                        return await response.text()
-            except Exception:
-                continue
+                    pass  # 其他错误继续尝试
 
         return ""
 

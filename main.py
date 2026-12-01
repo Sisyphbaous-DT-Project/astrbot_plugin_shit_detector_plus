@@ -12,7 +12,9 @@ from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star
 
 from .core.ai_analyzer import AICodeAnalyzer
+from .core.constants import ShitLevel
 from .core.data_store import ShitDataStore
+from .core.network_config import GitHubNetworkConfig
 from .scheduler.cleanup_scheduler import CleanupScheduler
 from .scheduler.delivery_scheduler import DeliveryScheduler
 from .scheduler.search_scheduler import SearchScheduler
@@ -44,19 +46,25 @@ class ShitDetectorPlugin(Star):
         # 读取配置
         self._load_config()
 
+        # 初始化网络配置
+        self.network_config = GitHubNetworkConfig.from_config(self.config)
+        logger.info(f"GitHub网络配置: {self.network_config}")
+
         # 初始化数据存储
         data_path = self.config.get("data_file_path", "")
         self.data_store = ShitDataStore(
             data_dir=data_path if data_path else None,
             context=context
         )
-        
+
         # 初始化项目下载器
-        self.repo_downloader = RepoDownloader()
-        
+        self.repo_downloader = RepoDownloader(
+            network_config=self.network_config,
+        )
+
         # 已分析项目集合（用于去重）
         self._analyzed_projects: set[str] = set()
-        
+
         # 从数据库加载已分析的项目（防止重启后重复分析）
         self._load_analyzed_projects()
 
@@ -73,6 +81,7 @@ class ShitDetectorPlugin(Star):
             data_store=self.data_store,
             token=self.github_token,
             min_stars=self.github_min_stars,
+            network_config=self.network_config,
         )
 
         # 初始化调度器
@@ -164,6 +173,7 @@ class ShitDetectorPlugin(Star):
             "delivery_count": self.delivery_count,
             "delivery_targets": self.delivery_targets,
             "delivery_use_default_persona": True,
+            "network_config": self.network_config,
         }
 
     def _start_schedulers(self) -> None:
@@ -193,6 +203,101 @@ class ShitDetectorPlugin(Star):
             self._scheduler_tasks.append(task)
         except Exception as e:
             logger.error(f"启动调度器失败: {e}")
+
+    async def _reload_runtime_dependencies(self) -> None:
+        """
+        重新加载运行时配置和依赖对象
+
+        用于在 WebUI 修改配置后，不重启插件即可生效新配置
+        包括：网络配置、分析器、搜索器、调度器配置和 APScheduler job 重排程
+        """
+        # 保存旧配置用于比较变化
+        old_search_enabled = self.search_enabled
+        old_search_interval = self.search_interval
+        old_delivery_enabled = self.delivery_enabled
+        old_delivery_interval = self.delivery_interval
+
+        # 1. 重新读取基础配置
+        self._load_config()
+
+        # 2. 重新构建网络配置对象
+        self.network_config = GitHubNetworkConfig.from_config(self.config)
+
+        # 3. 重新构建依赖 network_config 的对象
+        self.repo_downloader = RepoDownloader(
+            network_config=self.network_config,
+        )
+
+        # 4. 重建分析器（LLM provider / persona 变化需要重建）
+        self.analyzer = AICodeAnalyzer(
+            context=self.context,
+            provider_id=self.llm_provider,
+            persona=self.analysis_persona,
+        )
+
+        # 5. 重新初始化搜索器
+        from .core.github_searcher import GitHubSearcher
+        self.searcher = GitHubSearcher(
+            data_store=self.data_store,
+            token=self.github_token,
+            min_stars=self.github_min_stars,
+            network_config=self.network_config,
+        )
+
+        # 6. 完整刷新 SearchScheduler 运行时配置
+        self.search_scheduler.update_runtime_config(
+            enabled=self.search_enabled,
+            interval_hours=self.search_interval,
+            search_count=self.search_count,
+            language=self.search_language,
+            min_shit_level=self.min_shit_level,
+            github_token=self.github_token,
+            min_stars=self.github_min_stars,
+            network_config=self.network_config,
+            repo_downloader=RepoDownloader(network_config=self.network_config),
+            analyzer=self.analyzer,
+        )
+
+        # 7. 完整刷新 DeliveryScheduler 运行时配置
+        self.delivery_scheduler.update_runtime_config(
+            enabled=self.delivery_enabled,
+            interval_minutes=self.delivery_interval,
+            delivery_count=self.delivery_count,
+            targets=self.delivery_targets,
+            use_default_persona=True,
+            min_shit_level=self.min_shit_level,
+            analyzer=self.analyzer,
+        )
+
+        # 8. 处理 SearchScheduler 的 interval/enabled 变化时的重排程
+        search_config_changed = (
+            old_search_enabled != self.search_enabled or
+            old_search_interval != self.search_interval
+        )
+        if search_config_changed:
+            await self.search_scheduler.stop()
+            if self.search_enabled:
+                await self.search_scheduler.start()
+            logger.info(f"搜索调度器已重排程: enabled={self.search_enabled}, interval={self.search_interval}h")
+
+        # 9. 处理 DeliveryScheduler 的 interval/enabled 变化时的重排程
+        delivery_config_changed = (
+            old_delivery_enabled != self.delivery_enabled or
+            old_delivery_interval != self.delivery_interval
+        )
+        if delivery_config_changed:
+            await self.delivery_scheduler.stop()
+            if self.delivery_enabled:
+                await self.delivery_scheduler.start()
+            logger.info(f"搬史调度器已重排程: enabled={self.delivery_enabled}, interval={self.delivery_interval}m")
+
+        # 10. 记录刷新完成的日志（安全版本，不打印敏感信息）
+        logger.info(
+            f"已刷新运行时配置: provider={self.llm_provider}, "
+            f"search_interval={self.search_interval}h, "
+            f"delivery_interval={self.delivery_interval}m, "
+            f"network={self.network_config}"
+        )
 
     # ========== 搬史指令 ==========
 
@@ -236,9 +341,9 @@ class ShitDetectorPlugin(Star):
             yield event.plain_result(msg)
 
         elif action in ("现在", "立即", "now"):
-            # 重新加载配置以获取最新值（WebUI修改后需要重新加载）
-            self._load_config()
-            
+            # 重新加载运行时配置和依赖（WebUI修改后需要重新加载）
+            await self._reload_runtime_dependencies()
+
             if not self.delivery_targets:
                 yield event.plain_result(
                     "❌ 未配置搬史目标\n"
@@ -261,9 +366,11 @@ class ShitDetectorPlugin(Star):
                     
                     # 搜索一个新项目
                     project = None
-                    async with GitHubClient(self.github_token) as client:
+                    async with GitHubClient(
+                        self.github_token, network_config=self.network_config
+                    ) as client:
                         candidates = await client.search_chinese_projects(
-                            count=5, 
+                            count=5,
                             min_stars=self.github_min_stars,
                             exclude_names=self._analyzed_projects
                         )
@@ -436,13 +543,15 @@ class ShitDetectorPlugin(Star):
             logger.info(f"[搬史测试] 开始搜索项目，当前已分析: {len(self._analyzed_projects)} 个")
             
             project = None
-            async with GitHubClient(self.github_token) as client:
+            async with GitHubClient(
+                self.github_token, network_config=self.network_config
+            ) as client:
                 candidates = await client.search_chinese_projects(
-                    count=5, 
+                    count=5,
                     min_stars=self.github_min_stars,
                     exclude_names=self._analyzed_projects
                 )
-                
+
                 for item in candidates:
                     full_name = item.get("full_name", "")
                     if full_name not in self._analyzed_projects:
@@ -838,17 +947,22 @@ class ShitDetectorPlugin(Star):
                 await self.data_store.update_analysis(full_name, analysis)
 
             # 显示结果
+            score = analysis.get('score', 0)
+            shit_level = ShitLevel.get_level_by_score(score)
+            weird_parts = analysis.get('weird_parts', [])
+            weird_parts_str = "、".join(weird_parts[:3]) if weird_parts else "暂无"
+
             msg = (
                 f"📊 分析结果\n"
                 f"━━━━━━━━━━━━\n"
                 f"项目: {full_name}\n"
-                f"评级: 「{analysis.get('shit_level')}」\n"
-                f"总分: {analysis.get('shit_score')}分\n"
-                f"代码质量: {analysis.get('code_quality_score')}分\n"
-                f"猎奇尺度: {analysis.get('weirdness_score')}分\n"
-                f"抽象程度: {analysis.get('abstract_score')}分\n"
-                f"\n💬 点评:\n{analysis.get('summary')}\n"
-                f"\n{analysis.get('detailed_comment')}"
+                f"评级: 「{shit_level}」\n"
+                f"总分: {score}分\n"
+                f"\n💬 短评:\n{analysis.get('short_comment', '暂无')}\n"
+                f"\n🎭 抽象分析:\n{analysis.get('abstract_analysis', '暂无')}\n"
+                f"\n🤣 整活潜力:\n{analysis.get('meme_potential', '暂无')}\n"
+                f"\n💻 代码怪点:\n{analysis.get('code_weirdness', '暂无')}\n"
+                f"\n🔍 抽象之处: {weird_parts_str}"
             )
             yield event.plain_result(msg)
 

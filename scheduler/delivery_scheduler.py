@@ -437,7 +437,32 @@ AI点评: {summary}
 
         return projects
 
-    def add_target(self, target_id: str, target_type: str = "group", name: str = "") -> bool:
+    def update_runtime_config(
+        self,
+        *,
+        enabled: bool,
+        interval_minutes: int,
+        delivery_count: int,
+        targets: list[dict[str, Any]],
+        use_default_persona: bool,
+        min_shit_level: str,
+        analyzer: Any,
+    ) -> None:
+        """
+        更新运行时配置
+
+        用于配置热刷新时同步更新所有字段
+        """
+        self.enabled = enabled
+        self.interval_minutes = interval_minutes
+        self.delivery_count = delivery_count
+        self.targets = targets
+        self.use_default_persona = use_default_persona
+        self.min_shit_level = min_shit_level
+        self.analyzer = analyzer
+        logger.debug("DeliveryScheduler 运行时配置已更新")
+
+    def add_target(self, target_id: str, target_type: str = "group", name: str | None = None) -> bool:
         """
         添加推送目标
 

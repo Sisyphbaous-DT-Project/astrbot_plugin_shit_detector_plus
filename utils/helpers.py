@@ -19,7 +19,7 @@ def truncate_readme(readme: str, max_length: int = 2000) -> str:
     """
     if not readme:
         return ""
-    
+
     if len(readme) <= max_length:
         return readme
 
@@ -34,6 +34,57 @@ def truncate_readme(readme: str, max_length: int = 2000) -> str:
     return f"{head}\n\n... [内容已截断] ...\n\n{tail}"
 
 
+def normalize_analysis_for_display(analysis: dict[str, Any]) -> dict[str, Any]:
+    """
+    将 analysis 数据标准化为展示格式
+
+    兼容新旧 schema，统一返回标准化的展示字段
+
+    Args:
+        analysis: 原始 analysis 字典
+
+    Returns:
+        标准化后的展示数据字典
+    """
+    if not analysis:
+        analysis = {}
+
+    # 分数：优先 shit_score，其次 score，默认 0
+    score = analysis.get("shit_score") or analysis.get("score") or 0
+
+    # 等级：优先 shit_level，其次根据 score 计算
+    level = analysis.get("shit_level")
+    if not level:
+        level = score_to_shit_level(score)
+
+    # 短评：优先 short_comment，其次 summary，默认"暂无点评"
+    short_comment = analysis.get("short_comment") or analysis.get("summary") or "暂无点评"
+
+    # 抽象分析：优先 abstract_analysis，其次 detailed_comment，默认"暂无"
+    abstract_analysis = analysis.get("abstract_analysis") or analysis.get("detailed_comment") or "暂无"
+
+    # 整活潜力
+    meme_potential = analysis.get("meme_potential") or "暂无"
+
+    # 代码怪点
+    code_weirdness = analysis.get("code_weirdness") or "暂无"
+
+    # weird_parts：确保是列表
+    weird_parts = analysis.get("weird_parts", [])
+    if not isinstance(weird_parts, list):
+        weird_parts = []
+
+    return {
+        "level": level,
+        "score": score,
+        "short_comment": short_comment,
+        "abstract_analysis": abstract_analysis,
+        "meme_potential": meme_potential,
+        "code_weirdness": code_weirdness,
+        "weird_parts": weird_parts,
+    }
+
+
 def format_project_info(project: dict[str, Any]) -> str:
     """
     格式化项目信息为可读文本
@@ -44,7 +95,10 @@ def format_project_info(project: dict[str, Any]) -> str:
     Returns:
         格式化后的文本
     """
-    analysis = project.get("analysis", {})
+    analysis = normalize_analysis_for_display(project.get("analysis", {}))
+
+    # 拼接 weird_parts 为字符串
+    weird_parts_str = "、".join(analysis["weird_parts"][:3]) if analysis["weird_parts"] else "暂无"
 
     msg = (
         f"📦 项目详情\n"
@@ -55,12 +109,13 @@ def format_project_info(project: dict[str, Any]) -> str:
         f"⭐ Stars: {project.get('stargazers_count', 0)}\n"
         f"🍴 Forks: {project.get('forks_count', 0)}\n"
         f"\n📊 评级结果\n"
-        f"等级: {analysis.get('shit_level', '未评级')}\n"
-        f"总分: {analysis.get('shit_score', 0)}分\n"
-        f"代码质量: {analysis.get('code_quality_score', 0)}分\n"
-        f"猎奇尺度: {analysis.get('weirdness_score', 0)}分\n"
-        f"抽象程度: {analysis.get('abstract_score', 0)}分\n"
-        f"\n💬 点评:\n{analysis.get('summary', '暂无点评')}\n"
+        f"等级: {analysis['level']}\n"
+        f"总分: {analysis['score']}分\n"
+        f"\n💬 短评:\n{analysis['short_comment']}\n"
+        f"\n🎭 抽象分析:\n{analysis['abstract_analysis']}\n"
+        f"\n🤣 整活潜力:\n{analysis['meme_potential']}\n"
+        f"\n💻 代码怪点:\n{analysis['code_weirdness']}\n"
+        f"\n🔍 抽象之处: {weird_parts_str}\n"
         f"\n🔗 链接: {project.get('html_url', '')}"
     )
 
@@ -153,10 +208,10 @@ def generate_delivery_text(project: dict[str, Any]) -> str:
     Returns:
         文案文本
     """
-    analysis = project.get("analysis", {})
-    level = analysis.get("shit_level", "未知")
-    score = analysis.get("shit_score", 0)
-    summary = analysis.get("summary", "")
+    analysis = normalize_analysis_for_display(project.get("analysis", {}))
+    level = analysis["level"]
+    score = analysis["score"]
+    summary = analysis["short_comment"]
 
     templates = {
         "特别史": [

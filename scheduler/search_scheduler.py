@@ -10,6 +10,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 from astrbot.api import logger
 
+from ..core.network_config import GitHubNetworkConfig
 from ..utils.github_client import GitHubClient
 from ..utils.repo_downloader import RepoDownloader
 
@@ -60,11 +61,20 @@ class SearchScheduler:
         self.github_token = config.get("github_token", "")
         self.min_stars = config.get("github_min_stars", 10)
 
+        # 网络配置
+        network_config = config.get("network_config")
+        if isinstance(network_config, GitHubNetworkConfig):
+            self.network_config = network_config
+        else:
+            self.network_config = None
+
         # 已分析项目集合（去重）
         self._analyzed_projects: set[str] = set()
 
         # 工具初始化
-        self.repo_downloader = RepoDownloader()
+        self.repo_downloader = RepoDownloader(
+            network_config=self.network_config,
+        )
 
         # 调度器
         self.scheduler: AsyncIOScheduler | None = None
@@ -154,7 +164,9 @@ class SearchScheduler:
         saved_count = 0
         dropped_count = 0
 
-        async with GitHubClient(self.github_token) as client:
+        async with GitHubClient(
+            self.github_token, network_config=self.network_config
+        ) as client:
             # 1. 搜索候选项目
             if self.language == "zh":
                 candidates = await client.search_chinese_projects(
@@ -266,6 +278,37 @@ class SearchScheduler:
             return self.data_store.list_projects(limit=search_count)
         finally:
             self.search_count = original_count  # 恢复原配置值
+
+    def update_runtime_config(
+        self,
+        *,
+        enabled: bool,
+        interval_hours: int,
+        search_count: int,
+        language: str,
+        min_shit_level: str,
+        github_token: str,
+        min_stars: int,
+        network_config: Any,
+        repo_downloader: Any,
+        analyzer: Any,
+    ) -> None:
+        """
+        更新运行时配置
+
+        用于配置热刷新时同步更新所有字段
+        """
+        self.enabled = enabled
+        self.interval_hours = interval_hours
+        self.search_count = search_count
+        self.language = language
+        self.min_shit_level = min_shit_level
+        self.github_token = github_token
+        self.min_stars = min_stars
+        self.network_config = network_config
+        self.repo_downloader = repo_downloader
+        self.analyzer = analyzer
+        logger.debug("SearchScheduler 运行时配置已更新")
 
     def get_status(self) -> dict[str, Any]:
         """
